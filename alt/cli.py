@@ -1,7 +1,6 @@
 """Linux CLI for reputation lookups, provider discovery and official CVEs."""
 
 import argparse
-from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
 import json
 import os
@@ -64,6 +63,14 @@ def parser():
     cve.add_argument("--from", dest="start", metavar="DATA")
     cve.add_argument("--to", dest="end", metavar="DATA")
     cve.add_argument("-n", "--limit", type=int, default=20)
+    cve.add_argument("--enrich", action="store_true", help="Incluir evidências e registro original.")
+    cve.add_argument("--candidate-limit", type=int, help="Registros recentes elegíveis para enriquecimento (1–20).")
+    cve.add_argument("--min-cvss", type=float)
+    cve.add_argument("--min-epss", type=float, help="Probabilidade entre 0 e 1.")
+    cve.add_argument("--kev", action=argparse.BooleanOptionalAction, default=None)
+    cve.add_argument("--severity", choices=("none", "low", "medium", "high", "critical"), type=str.lower)
+    cve.add_argument("--sort", choices=("date", "cvss", "epss", "kev", "severity"))
+    cve.add_argument("--order", choices=("asc", "desc"))
     json_flag(cve)
     return root
 
@@ -95,31 +102,15 @@ def compatible_args(args):
     return result
 
 
-def utc_date(value):
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-        raise InputError("Use uma data UTC válida no formato YYYY-MM-DD.")
-    try:
-        return datetime.fromisoformat(value).replace(tzinfo=UTC)
-    except ValueError:
-        raise InputError("Use uma data UTC válida no formato YYYY-MM-DD.") from None
-
-
 def cve_query(args, now=None):
-    now = datetime.now(UTC) if now is None else now
-    start = utc_date(args.start) if args.start else None
-    end = utc_date(args.end) + timedelta(days=1) if args.end else None
-    if args.since:
-        if start is not None or end is not None:
-            raise InputError("Período inválido ou conflitante.")
-        relative = re.fullmatch(r"([1-9]\d*)([hdw])", args.since)
-        if not relative:
-            raise InputError("Use um período como 24h, 2d ou 1w.")
-        amount, unit = relative.groups()
-        start = now - timedelta(seconds=int(amount) * {"h": 3600, "d": 86400, "w": 604800}[unit])
-        end = now + timedelta(microseconds=1)
-    return cves.Query(id=args.id.upper() if args.id else None, release=args.release,
-                      schema=args.schema, assigner=args.assigner,
-                      search=args.search_by, start=start, end=end, limit=args.limit)
+    options = vars(args).copy()
+    options["from"] = options.pop("start")
+    options["to"] = options.pop("end")
+    options["search"] = options.pop("search_by")
+    return cves.make_query(
+        {key: value for key, value in options.items() if value is not None and key not in ("command", "json")},
+        now=now,
+    )
 
 
 def safe(value):
@@ -196,15 +187,30 @@ def main(argv=None):
                     state = "ativa" if item["configured"] else "sem chave"
                     print(f"{item['id']:15} {state:9} {', '.join(item['accepts'])}")
         elif args.command == "cve":
-            data = cves.search(cve_query(args))
+            data = cves.search(cve_query(args), nvd_key=os.getenv("NVD_API_KEY"))
             if args.json:
                 emit(data)
             else:
                 print(f"Alt CVE · {data['ref']} · {len(data['results'])} de {data['total']}")
+                if "candidates_evaluated" in data:
+                    print(f"Candidatos avaliados: {data['candidates_evaluated']} de {data['total']} · "
+                          f"Após filtros: {data['filtered_total']}")
                 for item in data["results"]:
                     parts = [item["id"], (item["published"] or "")[:10], item["assigner"], item["title"]]
                     print(safe(" · ".join(filter(None, parts))))
                     print(f"  {item['url']}")
+                    if "enrichment" in item:
+                        evidence = item["enrichment"]
+                        selected = evidence["selected_cvss"]
+                        epss = (evidence["epss"] or {}).get("probability")
+                        kev = evidence["kev"]["listed"]
+                        cvss = f"{selected['score']} ({selected['version']}, {selected['source']})" if selected else "indisponível"
+                        probability = f"{epss:.2%}" if epss is not None else "indisponível"
+                        listed = "listado" if kev is True else "não listado" if kev is False else "indisponível"
+                        print(safe(f"  CVSS {cvss} · EPSS {probability} · KEV {listed}"))
+                        for key, source in evidence["sources"].items():
+                            if source["status"] in {"unavailable", "rate_limited", "invalid"}:
+                                print(safe(f"  {key}: {source['status']} ({source['error']})"))
         else:
             kind, value = next((key, getattr(args, key)) for key in ("ip", "domain", "hash")
                                if getattr(args, key) is not None)

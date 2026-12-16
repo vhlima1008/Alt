@@ -77,10 +77,117 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Lookup'}
+  /v1/cves/search:
+    post:
+      operationId: searchCves
+      summary: Consulta CVEs oficiais e, opcionalmente, enriquece os candidatos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                id: {type: string, example: CVE-2024-30051}
+                release: {type: string, example: latest}
+                schema: {type: string, example: "5.1.1"}
+                assigner: {type: string}
+                search: {type: string}
+                since: {type: string, example: 2d}
+                from: {type: string, format: date}
+                to: {type: string, format: date}
+                enrich: {type: boolean, default: false}
+                candidate_limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  default: 5
+                  description: Janela dos candidatos mais recentes antes dos filtros de enriquecimento.
+                limit: {type: integer, minimum: 1, maximum: 1000, default: 20}
+                min_cvss: {type: number, minimum: 0, maximum: 10}
+                min_epss: {type: number, minimum: 0, maximum: 1}
+                kev: {type: boolean, description: Filtra presença ou ausência confirmada de listagem no catálogo.}
+                severity: {type: string, enum: [none, low, medium, high, critical]}
+                sort: {type: string, enum: [date, cvss, epss, kev, severity], default: date}
+                order: {type: string, enum: [asc, desc], default: desc}
+      responses:
+        '200':
+          description: Resultados. Falhas parciais constam em enrichment.sources.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref, total, results]
+                properties:
+                  ref: {type: string}
+                  total: {type: integer, description: Total antes do enriquecimento}
+                  candidates_evaluated: {type: integer}
+                  candidates_truncated: {type: boolean}
+                  filtered_total: {type: integer}
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CveResult'
+        '400': {description: Consulta inválida}
+        '401': {description: Token inválido ou ausente}
+        '413': {description: Corpo maior que 16 KiB}
+        '502': {description: Registro oficial indisponível}
 components:
   securitySchemes:
     bearer: {type: http, scheme: bearer}
   schemas:
+    CveResult:
+      type: object
+      required: [id, url]
+      properties:
+        id: {type: string}
+        assigner: {type: string, nullable: true}
+        published: {type: string, nullable: true}
+        schema: {type: string, nullable: true}
+        title: {type: string, nullable: true}
+        url: {type: string}
+        original: {type: object, description: Registro integral do CVEProject quando enriquecido}
+        retrieved_at: {type: string, format: date-time}
+        enrichment:
+          type: object
+          required: [cvss, other_metrics, selected_cvss, epss, kev, sources]
+          properties:
+            cvss: {type: array, items: {type: object}}
+            other_metrics: {type: array, items: {type: object}}
+            cwe: {type: array, items: {type: object}}
+            affected: {type: array, items: {type: object}}
+            descriptions: {type: array, items: {type: object}}
+            references: {type: array, items: {type: object}}
+            solutions: {type: array, items: {type: object}}
+            workarounds: {type: array, items: {type: object}}
+            remediation_references: {type: array, items: {type: object}}
+            configurations: {type: array, items: {type: object}}
+            cpe_matches: {type: array, items: {type: object}}
+            selected_cvss: {type: object, nullable: true}
+            epss:
+              type: object
+              nullable: true
+              properties:
+                probability: {type: number, nullable: true, minimum: 0, maximum: 1}
+                percentile: {type: number, nullable: true, minimum: 0, maximum: 1}
+                date: {type: string, nullable: true}
+            kev:
+              type: object
+              properties:
+                listed: {type: boolean, nullable: true}
+                entry: {type: object, nullable: true}
+            sources:
+              type: object
+              additionalProperties:
+                type: object
+                required: [status, url, fetched_at, updated_at]
+                properties:
+                  status: {type: string, enum: [available, not_found, not_listed, unavailable, rate_limited, invalid]}
+                  url: {type: string}
+                  fetched_at: {type: string, nullable: true}
+                  updated_at: {type: string, nullable: true}
+                  error: {type: string}
     Lookup:
       type: object
       required: [type, value, queriedAt, demo, results]

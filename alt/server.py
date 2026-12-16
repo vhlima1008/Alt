@@ -10,6 +10,7 @@ import sys
 
 from waitress import serve
 
+from . import cves
 from .config import enabled, load_config
 from .core import InputError, catalog, lookup
 
@@ -39,7 +40,7 @@ def application(tokens):
             return respond(401, {"error": "Token inválido ou ausente."}, [("WWW-Authenticate", "Bearer")])
         if route == ("GET", "/v1/sources"):
             return respond(200, catalog())
-        if route != ("POST", "/v1/lookup"):
+        if route not in (("POST", "/v1/lookup"), ("POST", "/v1/cves/search")):
             return respond(404, {"message": "Rota não encontrada.", "statusCode": 404})
         try:
             size = int(environ.get("CONTENT_LENGTH") or 0)
@@ -51,7 +52,11 @@ def application(tokens):
         except (ValueError, UnicodeError):
             return respond(400, {"message": "JSON inválido.", "error": "Bad Request", "statusCode": 400})
         try:
+            if route[1] == "/v1/cves/search":
+                return respond(200, cves.search(cves.make_query(query), nvd_key=os.getenv("NVD_API_KEY")))
             result = lookup(query)
+        except cves.SourceError as error:
+            return respond(502, {"message": str(error), "statusCode": 502})
         except InputError as error:
             return respond(400, {"message": str(error), "error": "Bad Request", "statusCode": 400})
         return respond(200 if any(item["ok"] for item in result["results"]) else 502, result)

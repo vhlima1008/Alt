@@ -83,6 +83,18 @@ No comando `cve`, `-a` equivale a `--assigner`, `-s` a `--search-by` e `-n` a `-
 
 Compatibilidade com scripts existentes: `alt -ip`, `alt -domain`, `alt -hash`, `alt --list-sources` e as formas antigas de filtros CVE, como `--24h` e `--5.1.1`, continuam aceitos.
 
+### Enriquecimento de CVEs
+
+```sh
+alt cve CVE-2024-30051 --enrich --json
+alt cve --since 2d --candidate-limit 5 --min-epss 0.1 --sort epss
+alt cve --since 1w --kev --severity critical --sort cvss
+```
+
+`--min-cvss` aceita 0 a 10, `--min-epss` aceita 0 a 1, e `--kev` e `--no-kev` filtram o catálogo CISA. `--sort` aceita `date`, `cvss`, `epss`, `kev` e `severity`. Use `--order asc` para inverter a ordem. Filtros de evidência ativam o enriquecimento. Em listagens, ele avalia os cinco candidatos publicados mais recentes por padrão. `--candidate-limit` aceita 1 a 20. A saída informa o total original, quantos foram avaliados e se houve truncamento.
+
+O JSON preserva o registro oficial integral em `original` e entrega evidências com fonte e datas em `enrichment`. CVSS, EPSS e KEV são exibidos separadamente. Use `NVD_API_KEY` para utilizar a cota autenticada do NVD. Ausência de entrada KEV e falha no catálogo são estados distintos.
+
 ## Serviço HTTP
 
 O mesmo pacote instala `alt-server`. Defina `ALT_SERVER_ENABLED=true` e `ALT_API_TOKENS` na configuração. Use um token aleatório por cliente, gerado com `openssl rand -hex 32`.
@@ -98,6 +110,7 @@ O processo roda em primeiro plano e escuta no loopback por padrão. Para operaç
 | `GET /health` | Estado do serviço |
 | `GET /v1/sources` | Catálogo de fontes com autenticação Bearer |
 | `POST /v1/lookup` | Consulta de reputação com autenticação Bearer |
+| `POST /v1/cves/search` | Pesquisa e enriquecimento de CVEs com autenticação Bearer |
 
 ```sh
 curl --fail-with-body -H "Authorization: Bearer $ALT_TOKEN" \
