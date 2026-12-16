@@ -1,0 +1,115 @@
+openapi: 3.0.3
+info: {title: Alt, version: 0.1.0}
+servers:
+  - url: http://127.0.0.1:4318
+security:
+  - bearer: []
+paths:
+  /health:
+    get:
+      operationId: health
+      security: []
+      responses:
+        '200':
+          description: Processo ativo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [ok]}
+  /v1/sources:
+    get:
+      operationId: sources
+      responses:
+        '200':
+          description: Fontes disponíveis e configuração
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, accepts, configured]
+                  properties:
+                    id: {type: string}
+                    name: {type: string}
+                    configured: {type: boolean}
+                    accepts:
+                      type: array
+                      items: {type: string, enum: [ipv4, ipv6, domain, md5, sha1, sha256]}
+        '401': {description: Token inválido ou ausente}
+  /v1/lookup:
+    post:
+      operationId: lookup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: {type: ip, value: 203.0.113.42, sources: all, demo: true}
+            schema:
+              type: object
+              required: [type, value, sources]
+              properties:
+                type: {type: string, enum: [ip, domain, hash]}
+                value: {type: string, minLength: 1, maxLength: 253}
+                demo: {type: boolean, default: false, description: Aceita somente 203.0.113.42 quando ativo}
+                sources:
+                  oneOf:
+                    - {type: string, enum: [all]}
+                    - type: array
+                      minItems: 1
+                      items: {type: string}
+      responses:
+        '200':
+          description: Ao menos uma fonte respondeu
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Lookup'}
+        '400': {description: Entrada inválida ou fonte indisponível}
+        '401': {description: Token inválido ou ausente}
+        '502':
+          description: Todas as consultas falharam
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Lookup'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  schemas:
+    Lookup:
+      type: object
+      required: [type, value, queriedAt, demo, results]
+      properties:
+        type: {type: string, enum: [ip, domain, hash]}
+        value: {type: string}
+        queriedAt: {type: string, format: date-time}
+        demo: {type: boolean}
+        results:
+          type: array
+          items:
+            type: object
+            required: [source, name, ok]
+            properties:
+              source: {type: string}
+              name: {type: string}
+              ok: {type: boolean}
+              error: {type: string}
+              report:
+                type: object
+                required: [summary, fields, alert]
+                properties:
+                  summary: {type: string}
+                  fields:
+                    type: object
+                    additionalProperties:
+                      oneOf:
+                        - {type: string}
+                        - {type: number}
+                  alert:
+                    type: object
+                    required: [tone, label]
+                    properties:
+                      tone: {type: string, enum: [red, orange, green, blue, grey]}
+                      label: {type: string}
+                      task: {type: string}
