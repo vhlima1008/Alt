@@ -2,25 +2,32 @@
 
 CLI e serviço HTTP para consultar reputação de indicadores e pesquisar registros oficiais de CVE pelo terminal.
 
-## Instalação
+## Instalação no Linux
 
-Requisitos para a instalação local da CLI: Linux ou macOS, Node.js 22.12+ e npm. A versão usada no projeto está em [.nvmrc](.nvmrc).
-
-Na raiz do repositório:
+Requisitos: Python 3.11+ e pipx. Em Debian e Ubuntu, instale `pipx` com o gerenciador de pacotes da distribuição. Na raiz do repositório:
 
 ```sh
-npm ci
-npm run install:cli
-export PATH="$HOME/.local/bin:$PATH"
+pipx ensurepath
+pipx install .
 alt --version
 alt lookup --ip 203.0.113.42 --demo
 ```
 
-Adicione o export de PATH ao perfil do seu shell se necessário. O instalador grava o executável em `~/.local/bin/alt` e imprime o caminho da configuração. Para atualizar, repita a instalação após atualizar o código. Para remover a CLI e preservar a configuração, execute `npm run uninstall:cli`.
+Abra um novo terminal após `pipx ensurepath` se necessário. Para atualizar uma instalação do checkout atual, use `pipx reinstall alt-intelligence`. Para remover os executáveis, use `pipx uninstall alt-intelligence`. A configuração fica fora do pacote.
+
+Para uma instalação de desenvolvimento, use `python3 -m venv .venv` e `.venv/bin/python -m pip install -e .`. Em distribuições Debian, a criação do ambiente pode exigir `python3-venv`. Com uv, use `uv venv .venv` e `uv pip install -e .`.
 
 ## Configuração
 
-A CLI recém-instalada usa `~/.config/alt/.env`. Instalações migradas podem continuar usando o caminho anterior. O servidor e a CLI executada a partir de `dist` usam o `.env` na raiz do projeto. Defina `ALT_ENV_FILE` com um caminho absoluto para selecionar outro arquivo. Variáveis exportadas no ambiente têm precedência.
+A CLI e o serviço usam `${XDG_CONFIG_HOME:-$HOME/.config}/alt/.env` por padrão. Para criar o arquivo a partir deste checkout:
+
+```sh
+alt_config="${XDG_CONFIG_HOME:-$HOME/.config}/alt"
+install -d -m 700 "$alt_config"
+(umask 077 && set -C && cat .env.example > "$alt_config/.env")
+```
+
+O comando preserva um arquivo existente. Use `ALT_ENV_FILE=/caminho/absoluto/.env` para apontar para a configuração anterior. Um checkout instalado em modo editável também aceita o `.env` na raiz. Variáveis exportadas no ambiente têm precedência.
 
 | Variável | Uso |
 | --- | --- |
@@ -78,15 +85,13 @@ Compatibilidade com scripts existentes: `alt -ip`, `alt -domain`, `alt -hash`, `
 
 ## Serviço HTTP
 
-Na raiz do projeto, prepare a instalação:
+O mesmo pacote instala `alt-server`. Defina `ALT_SERVER_ENABLED=true` e `ALT_API_TOKENS` na configuração. Use um token aleatório por cliente, gerado com `openssl rand -hex 32`.
 
 ```sh
-npm ci
-npm run build
-(umask 077 && cp -n .env.example .env)
+alt-server
 ```
 
-Defina `ALT_SERVER_ENABLED=true` e `ALT_API_TOKENS` no `.env`. Use um token aleatório por cliente, gerado com `openssl rand -hex 32`. Inicie com `npm start`. Para acesso remoto, configure TLS e limites de requisições no proxy reverso.
+O processo roda em primeiro plano e escuta no loopback por padrão. Para operação contínua no Linux, configure o supervisor com o caminho absoluto de `alt-server` e, se necessário, `ALT_ENV_FILE`. Para acesso remoto, configure TLS e limites de requisições no proxy reverso.
 
 | Rota | Uso |
 | --- | --- |
@@ -105,4 +110,10 @@ O [contrato OpenAPI](openapi.yaml) detalha os parâmetros e as respostas do serv
 
 ## Verificação
 
-Execute `npm test` para compilar e validar a CLI, os conectores, o servidor e a instalação em um ambiente temporário. Os testes usam dados simulados.
+Com o pacote instalado no ambiente de desenvolvimento:
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+Os testes cobrem CLI e aliases, conectores simulados, autenticação HTTP e leitura de arquivos CVE em fluxo.
