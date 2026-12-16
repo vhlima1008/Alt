@@ -1,0 +1,83 @@
+"""Authenticated WSGI API with the public Alt HTTP contract."""
+
+from hashlib import sha256
+from hmac import compare_digest
+from http import HTTPStatus
+import json
+import os
+import re
+import sys
+
+from waitress import serve
+
+from .config import enabled, load_config
+from .core import InputError, catalog, lookup
+
+MAX_BODY = 16 * 1024
+
+
+def application(tokens):
+    if not tokens or any(len(token) < 32 or re.search(r"\s", token) for token in tokens):
+        raise ValueError("Configure ALT_API_TOKENS com pelo menos 32 caracteres por token.")
+    digests = tuple(sha256(token.encode()).digest() for token in tokens)
+
+    def app(environ, start_response):
+        def respond(status, data, extra=()):
+            payload = json.dumps(data, ensure_ascii=False).encode()
+            headers = [("Content-Type", "application/json; charset=utf-8"),
+                       ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))]
+            start_response(f"{status} {HTTPStatus(status).phrase}", headers + list(extra))
+            return [payload]
+
+        route = (environ["REQUEST_METHOD"], environ["PATH_INFO"])
+        if route == ("GET", "/health"):
+            return respond(200, {"status": "ok"})
+        match = re.fullmatch(r"Bearer (\S+)", environ.get("HTTP_AUTHORIZATION", ""), re.IGNORECASE)
+        if match:
+            supplied = sha256(match[1].encode()).digest()
+        if not match or not any([compare_digest(supplied, digest) for digest in digests]):
+            return respond(401, {"error": "Token inválido ou ausente."}, [("WWW-Authenticate", "Bearer")])
+        if route == ("GET", "/v1/sources"):
+            return respond(200, catalog())
+        if route != ("POST", "/v1/lookup"):
+            return respond(404, {"message": "Rota não encontrada.", "statusCode": 404})
+        try:
+            size = int(environ.get("CONTENT_LENGTH") or 0)
+            if size < 0:
+                raise ValueError
+            if size > MAX_BODY:
+                return respond(413, {"message": "Corpo da requisição muito grande.", "statusCode": 413})
+            query = json.loads(environ["wsgi.input"].read(size))
+        except (ValueError, UnicodeError):
+            return respond(400, {"message": "JSON inválido.", "error": "Bad Request", "statusCode": 400})
+        try:
+            result = lookup(query)
+        except InputError as error:
+            return respond(400, {"message": str(error), "error": "Bad Request", "statusCode": 400})
+        return respond(200 if any(item["ok"] for item in result["results"]) else 502, result)
+
+    return app
+
+
+def main():
+    try:
+        load_config()
+        if not enabled("SERVER"):
+            print("Servidor desativado em ALT_SERVER_ENABLED.")
+            return 0
+        host = os.getenv("ALT_HOST") or "127.0.0.1"
+        port = int(os.getenv("ALT_PORT") or "4318")
+        if not 1 <= port <= 65535:
+            raise ValueError("ALT_PORT deve estar entre 1 e 65535.")
+        tokens = [token.strip() for token in os.getenv("ALT_API_TOKENS", "").split(",")]
+        app = application(tokens)
+        print(f"Alt HTTP em http://{host}:{port}", flush=True)
+        serve(app, host=host, port=port, max_request_body_size=MAX_BODY, expose_tracebacks=False)
+    except (ValueError, OSError) as error:
+        print(f"Falha ao iniciar Alt HTTP. {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
