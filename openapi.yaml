@@ -1,5 +1,8 @@
 openapi: 3.0.3
-info: {title: Alt, version: 0.1.0}
+info:
+  title: Alt
+  version: 0.1.0
+  description: Serviço de reputação do Alt. O executável alt-server é instalado pelo pacote Python alt-intelligence.
 servers:
   - url: http://127.0.0.1:4318
 security:
@@ -68,6 +71,7 @@ paths:
               schema: {$ref: '#/components/schemas/Lookup'}
         '400': {description: Entrada inválida ou fonte indisponível}
         '401': {description: Token inválido ou ausente}
+        '413': {description: Corpo da requisição maior que 16 KiB}
         '502':
           description: Todas as consultas falharam
           content:
