@@ -1,10 +1,37 @@
 # Alt
 
-CLI e serviço HTTP para consultar reputação de indicadores e pesquisar registros oficiais de CVE pelo terminal.
+Inteligência de vulnerabilidades no terminal. Consulte a reputação de indicadores, priorize CVEs e correlacione o inventário do Wazuh.
 
-## Instalação no Linux
+```text
+$ alt lookup --ip 203.0.113.42 --source abuseipdb --demo
+ALT / 2026-12-16 19:42 UTC
+IP  203.0.113.42
+DEMONSTRAÇÃO · DADOS FICTÍCIOS
+▲ AbuseIPDB  Confiança de abuso 92%
+╭─ AbuseIPDB ─────────────────────────────────╮
+│ ▲ Indícios de abuso                         │
+│ Confiança de abuso    92%                   │
+│ Denúncias em 90 dias  124                   │
+│ Usuários distintos    36                    │
+│ Última denúncia       15/12/2026, 02:06 UTC │
+│ Tipo de uso           Provedor de internet  │
+│ Provedor              Exemplo Telecom       │
+│ Domínio               example.org           │
+╰─────────────────────────────────────────────╯
+```
 
-Requisitos: Python 3.11+ e pipx. Em Debian e Ubuntu, instale `pipx` com o gerenciador de pacotes da distribuição. Na raiz do repositório:
+A captura acima é da CLI em modo demonstração. A TUI interativa está planejada.
+
+## Instalação
+
+| Sistema | Estado |
+| --- | --- |
+| Linux | Validado em Debian com Python 3.13. Requisito do pacote: Python 3.11+. |
+| macOS, Windows e WSL | Suporte multiplataforma em fase beta. Instalação e funcionamento ainda sem validação oficial. |
+
+### Linux
+
+Instale Python e pipx pelo gerenciador de pacotes da distribuição. Com Python 3.11+ ativo, execute na raiz do repositório:
 
 ```sh
 pipx ensurepath
@@ -13,23 +40,112 @@ alt --version
 alt lookup --ip 203.0.113.42 --demo
 ```
 
-Abra um novo terminal após `pipx ensurepath` se necessário. Para atualizar uma instalação do checkout atual, use `pipx reinstall alt-intelligence`. Para remover os executáveis, use `pipx uninstall alt-intelligence`. A configuração fica fora do pacote.
+Abra outro terminal se o PATH ainda não refletir o `pipx ensurepath`. Para hospedar a API, use `pipx install '.[server]'`. Se a CLI já estiver instalada, use `pipx install --force '.[server]'` para acrescentar o extra. Para atualizar, rode `pipx reinstall alt-intelligence` após atualizar o checkout.
 
-Para uma instalação de desenvolvimento, use `python3 -m venv .venv` e `.venv/bin/python -m pip install -e .`. Em distribuições Debian, a criação do ambiente pode exigir `python3-venv`. Com uv, use `uv venv .venv` e `uv pip install -e .`.
+## Exemplos de uso
 
-## Instalação do Server
+### Reputação de indicadores
 
-A instalação padrão da CLI dispensa o servidor WSGI. Para hospedar a API, instale o extra `server`:
+O exemplo de abertura consulta um IP fictício. Para consultas reais, configure a fonte e confira o catálogo. A disponibilidade abaixo pertence ao ambiente de exemplo.
 
-```sh
-pipx install '.[server]'
+```text
+$ alt sources
+virustotal      ativa     ipv4, ipv6, domain, md5, sha1, sha256
+abuseipdb       ativa     ipv4, ipv6
+greynoise       sem chave ipv4
+otx             sem chave ipv4, ipv6, domain, md5, sha1, sha256
 ```
 
-Se a CLI já foi instalada com pipx, use `pipx install --force '.[server]'` para incluir o extra. Em ambiente virtual, use `python -m pip install -e '.[server]'`.
+`alt lookup --domain "$DOMAIN" --source otx` consulta um domínio. `alt lookup --hash "$SHA256" --source virustotal,threatfox --json` consulta um hash e retorna JSON. Use `--compact` para resumo ou `--details` para interpretação e triagem. Com `--source`, o indicador é enviado somente aos provedores escolhidos.
 
-## Configuração
+### Enriquecimento de CVEs
 
-A CLI e o serviço usam `${XDG_CONFIG_HOME:-$HOME/.config}/alt/.env` por padrão. Para criar o arquivo a partir deste checkout:
+Consulta real. O valor EPSS pode mudar conforme novas observações.
+
+```text
+$ alt cve CVE-2024-30051 --live --enrich
+Alt CVE · refs/heads/main · 1 de 1
+Candidatos avaliados: 1 de 1 · Após filtros: 1
+CVE-2024-30051 · 2024-05-14 · microsoft · Windows DWM Core Library Elevation of Privilege Vulnerability
+  https://github.com/CVEProject/cvelistV5/blob/refs/heads/main/cves/2024/30xxx/CVE-2024-30051.json
+  CVSS 7.8 (3.1, CVEProject) · EPSS 6.17% · KEV listado
+```
+
+### Priorização no índice SQLite
+
+Captura de um índice local. A cobertura parcial permanece explícita, inclusive quando há CVSS e faltam evidências EPSS ou KEV.
+
+```text
+$ alt cve --from 2026-12-16 --to 2026-12-16 --sort cvss --limit 1
+Alt CVE · 3228ae7a20fc4446c5c5bee192365702ea3c12ea · 1 de 838
+Índice: partial · Após filtros: 838 · Posição: 0
+  nvd: 2 atuais, 0 desatualizados, 836 desconhecidos
+  first_epss: 2 atuais, 0 desatualizados, 836 desconhecidos
+  cisa_kev: 2 atuais, 0 desatualizados, 836 desconhecidos
+CVE-2026-131524 · 2026-12-16 · cisco · Cisco Secure Firewall Adaptive Security Appliance Software and Secure Firewall Threat Defense Software VPN Web Server Remote Code Execution Vulnerability
+  https://github.com/CVEProject/cvelistV5/blob/3228ae7a20fc4446c5c5bee192365702ea3c12ea/cves/2026/131xxx/CVE-2026-131524.json
+  CVSS 10.0 (3.1, CVEProject) · EPSS indisponível · KEV indisponível
+```
+
+### Inventário e correlação Wazuh
+
+Saídas da CLI com dados simulados.
+
+```text
+$ alt wazuh agents
+001  lab-linux  active
+```
+
+Trecho do inventário de pacotes em JSON, com dados simulados.
+
+```text
+$ alt wazuh agent 001 --inventory
+{
+  "agent": {
+    "id": "001",
+    "name": "lab-linux",
+    "status": "active"
+  },
+  "manager_version": "4.14.0",
+  "packages": [
+    {
+      "name": "example",
+      "version": "1.2.3",
+      "vendor": "Example Inc.",
+      "type": "npm",
+      "architecture": "all"
+    }
+  ],
+  "status": "complete"
+}
+```
+
+A avaliação correlaciona o inventário com o índice CVE opcional e inclui as detecções reportadas pelo Wazuh.
+
+```text
+$ alt wazuh scan --agent 001 --limit 3
+Wazuh · agente 001 · partial · 3 de 3
+WAZUH_DETECTED         CVE-2099-1001  example 1.2.3  CVSS 8.8
+ALT_DETECTED           CVE-2099-1002  example 1.2.3  CVSS 9.8
+POTENTIALLY_AFFECTED   CVE-2099-1003  example 1.2.3+deb12u1  CVSS —
+```
+
+`WAZUH_DETECTED` identifica uma detecção do Wazuh. `ALT_DETECTED` exige evidência explícita de fabricante, produto, ecossistema e versão afetada. `POTENTIALLY_AFFECTED` indica revisão, inclusive quando backports ou restrições de plataforma podem alterar a aplicabilidade. `NOT_AFFECTED` indica uma versão explicitamente excluída e `INSUFFICIENT_DATA` sinaliza dados insuficientes. O silêncio do Wazuh é inconclusivo.
+
+### CLI remota e API
+
+A CLI remota usa o mesmo formato de saída e consulta o índice do servidor. Configure `ALT_SERVER_URL` e `ALT_API_KEY`, então use `alt --remote cve CVE-2024-30051` ou `alt --remote wazuh scan --agent 001 --json`.
+
+Exemplo de verificação HTTP com o serviço em execução:
+
+```text
+$ curl -fsS http://127.0.0.1:4318/health
+{"status": "ok"}
+```
+
+## Configurações
+
+Crie o arquivo privado usando o [modelo de configuração](.env.example):
 
 ```sh
 alt_config="${XDG_CONFIG_HOME:-$HOME/.config}/alt"
@@ -37,170 +153,48 @@ install -d -m 700 "$alt_config"
 (umask 077 && set -C && cat .env.example > "$alt_config/.env")
 ```
 
-O comando preserva um arquivo existente. Use `ALT_ENV_FILE=/caminho/absoluto/.env` para apontar para a configuração anterior. Um checkout instalado em modo editável também aceita o `.env` na raiz. Variáveis exportadas no ambiente têm precedência. Use `ALT_CLI_ENV_FILE` e `ALT_SERVER_ENV_FILE` para selecionar arquivos dedicados, com prioridade sobre `ALT_ENV_FILE`.
+O comando preserva a configuração existente. `ALT_ENV_FILE` seleciona outro arquivo. `ALT_CLI_ENV_FILE` e `ALT_SERVER_ENV_FILE` selecionam perfis dedicados e têm prioridade sobre `ALT_ENV_FILE`. Variáveis exportadas prevalecem sobre o arquivo. Em instalações editáveis, um `.env` na raiz também é aceito.
 
-| Variável | Uso |
+| Área | Variáveis |
 | --- | --- |
-| `ALT_CLI_ENABLED` | Ativa a CLI. Padrão `true`. |
-| `ALT_SERVER_ENABLED` | Ativa o serviço HTTP. Padrão `false`. |
-| `ALT_HOST`, `ALT_PORT` | Endereço do serviço. Padrão `127.0.0.1:4318`. |
-| `ALT_API_TOKENS` | Tokens do serviço separados por vírgula, com pelo menos 32 caracteres cada. |
-| `ALT_MODE` | Modo padrão da CLI. Use `local` ou `remote`. Padrão `local`. |
-| `ALT_SERVER_URL` | URL da instância no modo remoto. |
-| `ALT_API_KEY` | Token do Alt usado pela CLI remota. Deve corresponder a um token de `ALT_API_TOKENS` no servidor. |
-| `VIRUSTOTAL_API_KEY` | VirusTotal (`virustotal`). |
-| `ABUSEIPDB_API_KEY` | AbuseIPDB (`abuseipdb`). |
-| `GREYNOISE_API_KEY` | GreyNoise (`greynoise`). |
-| `OTX_API_KEY` | AlienVault OTX (`otx`). |
-| `ABUSECH_API_KEY` | ThreatFox (`threatfox`) e URLhaus (`urlhaus`). |
+| CLI | `ALT_CLI_ENABLED`, `ALT_MODE` (`local` por padrão), `ALT_SERVER_URL`, `ALT_API_KEY` |
+| Server | `ALT_SERVER_ENABLED`, `ALT_HOST`, `ALT_PORT`, `ALT_API_TOKENS` |
+| Reputação | `VIRUSTOTAL_API_KEY`, `ABUSEIPDB_API_KEY`, `GREYNOISE_API_KEY`, `OTX_API_KEY`, `ABUSECH_API_KEY` (ThreatFox e URLhaus) |
+| CVEs | `NVD_API_KEY` opcional para a cota autenticada e `ALT_CVE_INDEX` para o índice SQLite |
+| Wazuh Manager | `ALT_WAZUH_MANAGER_URL`, `ALT_WAZUH_MANAGER_USER`, `ALT_WAZUH_MANAGER_PASSWORD`, `ALT_WAZUH_MANAGER_CA` |
+| Wazuh Indexer | `ALT_WAZUH_INDEXER_URL`, `ALT_WAZUH_INDEXER_USER`, `ALT_WAZUH_INDEXER_PASSWORD`, `ALT_WAZUH_INDEXER_CA`, `ALT_WAZUH_CLUSTER` |
 
-Use [.env.example](.env.example) como modelo. Mantenha chaves e tokens no arquivo privado, com permissão `600`. A CLI lê o arquivo a cada execução. Reinicie o serviço após alterações. O modo `--demo` e as consultas de CVE dispensam chaves de provedores.
-
-## CLI
-
-| Ação | Exemplo |
-| --- | --- |
-| Ajuda geral ou de um subcomando | `alt --help`, `alt lookup --help`, `alt sources --help`, `alt cve --help` |
-| Versão instalada | `alt --version` |
-| Fontes configuradas e tipos aceitos | `alt sources` ou `alt sources --json` |
-| Consulta de IP | `alt lookup --ip "$IP"` |
-| Consulta de domínio com fonte explícita | `alt lookup --domain "$DOMAIN" --source otx` |
-| Consulta de hash com múltiplas fontes | `alt lookup --hash "$SHA256" --source virustotal,threatfox` |
-| Demonstração sem chamadas externas | `alt lookup --ip 203.0.113.42 --demo` |
-| Resumo compacto | `alt lookup --ip 203.0.113.42 --demo --compact` |
-| Relatório detalhado | `alt lookup --ip 203.0.113.42 --demo --details` |
-| Saída sem cores | `alt lookup --ip 203.0.113.42 --demo --no-color` |
-| Saída para scripts | `alt lookup --ip 203.0.113.42 --demo --json` |
-
-`alt lookup` usa todas as fontes configuradas e compatíveis por padrão (`-a` ou `--all-sources`). Use `-s` ou `--source` para limitar os envios. Os atalhos dos tipos são `-i`, `-d` e `-H`. Opções com valor aceitam espaço ou `=`. Use `-h` para ajuda, `-V` para versão e `-j` para JSON. A saída JSON, compacta e detalhada são mutuamente exclusivas.
-
-Consultas reais enviam o indicador às fontes selecionadas. Códigos de saída: `0` para sucesso, `1` para falha parcial ou total de provedores na consulta de reputação e `2` para erro do comando.
-
-### Modo remoto
-
-Use `--remote` para consultar a instância definida em `ALT_SERVER_URL`, ou informe `--server-url` diretamente. Grave `ALT_API_KEY` no perfil privado da CLI. As credenciais dos provedores permanecem no Server. HTTPS é obrigatório fora do loopback.
-
-```sh
-alt --remote sources --json
-alt lookup --server-url https://alt.example.org --ip 203.0.113.42 --demo
-alt --remote cve CVE-2024-30051 --enrich --json
-alt --local sources
-```
-
-Catálogo, reputação e CVEs usam o mesmo contrato e o mesmo Core nos dois modos. `--local` substitui um padrão remoto para a execução atual.
-
-### CVEs
-
-Fonte oficial [CVEProject/cvelistV5](https://github.com/CVEProject/cvelistV5).
-
-| Ação | Exemplo |
-| --- | --- |
-| Consultar um ID | `alt cve CVE-2024-30051` |
-| Listar registros da branch principal | `alt cve` |
-| Consultar a última release | `alt cve --latest --limit 10` |
-| Selecionar uma tag e uma versão de esquema | `alt cve --release cve_2026-12-16_1500Z --schema 5.1.1` |
-| Buscar em ID, publicador, título, descrição, fornecedor ou produto | `alt cve --search-by microsoft` |
-| Filtrar pelo publicador | `alt cve --assigner microsoft` |
-| Filtrar por período relativo | `alt cve --since 24h`, `alt cve --since 2d`, `alt cve --since 1w` |
-| Filtrar por datas absolutas | `alt cve --from 2026-12-01 --to 2026-12-15` |
-| Combinar filtros com saída JSON | `alt cve -a microsoft --since 2d -n 10 -j` |
-
-No comando `cve`, `-a` equivale a `--assigner`, `-s` a `--search-by` e `-n` a `--limit`. Datas absolutas são inclusivas em UTC. Períodos filtram a data de publicação. O limite padrão é 20 e aceita de 1 a 1000. Consultas por ID baixam um JSON. Listagens leem o arquivo oficial em fluxo e podem consumir bastante banda.
-
-Compatibilidade com scripts existentes: `alt -ip`, `alt -domain`, `alt -hash`, `alt --list-sources` e as formas antigas de filtros CVE, como `--24h` e `--5.1.1`, continuam aceitos.
-
-### Enriquecimento de CVEs
-
-```sh
-alt cve CVE-2024-30051 --enrich --json
-alt cve --since 2d --candidate-limit 5 --min-epss 0.1 --sort epss
-alt cve --since 1w --kev --severity critical --sort cvss
-```
-
-`--min-cvss` aceita 0 a 10, `--min-epss` aceita 0 a 1, e `--kev` e `--no-kev` filtram o catálogo CISA. `--sort` aceita `date`, `cvss`, `epss`, `kev` e `severity`. Use `--order asc` para inverter a ordem. Filtros de evidência ativam o enriquecimento. Em listagens, ele avalia os cinco candidatos publicados mais recentes por padrão. `--candidate-limit` aceita 1 a 20. A saída informa o total original, quantos foram avaliados e se houve truncamento.
-
-O JSON preserva o registro oficial integral em `original` e entrega evidências com fonte e datas em `enrichment`. CVSS, EPSS e KEV são exibidos separadamente. Use `NVD_API_KEY` para utilizar a cota autenticada do NVD. Ausência de entrada KEV e falha no catálogo são estados distintos.
-
-### Índice CVE opcional
-
-Defina `ALT_CVE_INDEX` com o caminho absoluto de um arquivo SQLite fora do repositório. Use o mesmo caminho no perfil da CLI e do Server quando ambos acessarem o mesmo índice no host. Mantenha o arquivo em armazenamento local com permissão para o usuário do serviço. O Alt usa SQLite em modo WAL.
+### Ativar e manter o índice CVE
 
 ```sh
 install -d -m 700 "$HOME/.local/share/alt"
 export ALT_CVE_INDEX="$HOME/.local/share/alt/cves.sqlite"
 alt --local cve-sync
 alt --local cve-sync --enrich-only --from 2026-12-01 --batch-size 5
-alt cve --from 2026-12-01 --sort cvss --limit 20 --offset 0 --json
 ```
 
-A primeira sincronização lê o catálogo completo e pode exigir alguns gigabytes de disco durante a gravação. Repita `alt --local cve-sync` para aplicar os deltas do CVEProject. Se o log oficial já não cobrir o checkpoint, use `alt --local cve-sync --rebuild` para recuperar o catálogo. `--enrich-only` executa um lote retomável de evidências que precisam de atualização. Agende esses comandos no host do índice conforme a janela operacional. As consultas ao índice não executam chamadas externas.
+A carga inicial baixa o catálogo completo e pode exigir alguns gigabytes. As próximas sincronizações usam deltas. Se o checkpoint sair da janela oficial, use `alt --local cve-sync --rebuild`. As consultas ao SQLite filtram e ordenam todo o período indexado antes de aplicar `--limit` e `--offset`. CLI e Server no mesmo host podem apontar para o mesmo arquivo.
 
-O limite e o deslocamento são aplicados depois de filtrar e ordenar todos os registros indexados do período. `index.sources` informa a cobertura atual, desatualizada e desconhecida por fonte. Falhas de atualização mantêm a evidência anterior e registram sua idade. `--no-kev` exige ausência confirmada em um catálogo ainda válido.
+Sem o índice, ou com `--live`, listagens enriquecidas avaliam os cinco registros mais recentes por padrão. Ajuste `--candidate-limit` de 1 a 20 e confira `candidates_truncated`. Use `--latest` ou `--release` para snapshots históricos. Datas absolutas são inclusivas em UTC. `--no-kev` no índice exige ausência confirmada em catálogo válido.
 
-Sem `ALT_CVE_INDEX`, o Alt mantém as consultas sob demanda. `--live` força uma consulta direta e `--release` consulta o snapshot histórico fora do índice. A API aceita `live` e `offset` na pesquisa CVE. A API remota consulta o índice do servidor, quando configurado. A sincronização é um comando administrativo local.
+### Conectar o Wazuh
 
-## Serviço HTTP
+Configure os endereços HTTPS do Manager (porta padrão `55000`) e do Indexer (`9200`). Use contas de leitura dedicadas. O Manager precisa listar agentes. O Indexer precisa ler pacotes, sistema, hotfixes e estados de vulnerabilidade. Use as opções `_CA` para CAs privadas e `ALT_WAZUH_CLUSTER` para limitar o escopo em um Indexer compartilhado.
 
-Com o extra `server` instalado, defina `ALT_SERVER_ENABLED=true` e `ALT_API_TOKENS` na configuração. Use um token aleatório por cliente, gerado com `openssl rand -hex 32`.
+O fluxo é síncrono e somente leitura. A correlação local usa os registros CNA e as evidências presentes no índice, mantendo o inventário no ambiente. A integração foi exercitada com dados simulados e ainda requer validação nas versões Wazuh 4.x e 5.x do ambiente de destino.
 
-```sh
-alt-server
-```
+### Hospedar o serviço HTTP
 
-O processo roda em primeiro plano e escuta no loopback por padrão. Para operação contínua no Linux, configure o supervisor com o caminho absoluto de `alt-server` e, se necessário, `ALT_ENV_FILE`. Para acesso remoto, configure TLS e limites de requisições no proxy reverso.
+Com o extra `server` instalado, defina `ALT_SERVER_ENABLED=true` e preencha `ALT_API_TOKENS` com tokens distintos por cliente, separados por vírgula e com pelo menos 32 caracteres. Gere cada token com `openssl rand -hex 32`. Inicie com `alt-server`.
 
-| Rota | Uso |
-| --- | --- |
-| `GET /health` | Estado do serviço |
-| `GET /v1/sources` | Catálogo de fontes com autenticação Bearer |
-| `POST /v1/lookup` | Consulta de reputação com autenticação Bearer |
-| `POST /v1/cves/search` | Pesquisa e enriquecimento de CVEs com autenticação Bearer |
+Por padrão, o serviço escuta em `127.0.0.1:4318`. Use HTTPS para acesso remoto. As rotas operacionais exigem autenticação Bearer. Configure as chaves dos provedores no Server e entregue somente um token do Alt a cada consumidor.
 
-```sh
-curl --fail-with-body -H "Authorization: Bearer $ALT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"type":"ip","value":"203.0.113.42","sources":"all","demo":true}' \
-  http://127.0.0.1:4318/v1/lookup
-```
+## Documentação adicional
 
-O [contrato OpenAPI](openapi.yaml) detalha os parâmetros e as respostas do serviço.
+- CLI, flags e atalhos: `alt --help`, `alt lookup --help`, `alt cve --help`, `alt cve-sync --help` e `alt wazuh --help`.
+- Endpoints, parâmetros e respostas: [contrato OpenAPI](openapi.yaml).
+- Ambiente isolado de desenvolvimento: [Python venv](https://docs.python.org/3/library/venv.html).
+- Interfaces oficiais do Wazuh: [Manager API](https://documentation.wazuh.com/current/user-manual/api/reference.html) e [Indexer API](https://documentation.wazuh.com/current/user-manual/indexer-api/reference.html).
+- Fontes de CVE: [CVEProject](https://github.com/CVEProject/cvelistV5), [NVD](https://nvd.nist.gov/developers/vulnerabilities), [FIRST EPSS](https://www.first.org/epss/data.html) e [CISA KEV](https://github.com/CISAGov/kev-data).
 
-## Wazuh
-
-Configure `ALT_WAZUH_MANAGER_URL` e `ALT_WAZUH_INDEXER_URL` com HTTPS e as portas
-do ambiente (por padrão, 55000 e 9200). Use os pares `_USER` e `_PASSWORD`
-correspondentes em um perfil privado. Para certificados assinados por CA
-interna, configure `_CA` com o arquivo PEM. Defina `ALT_WAZUH_CLUSTER` se
-mais de um cluster compartilhar o Indexer.
-
-```sh
-alt wazuh agents
-alt wazuh agent 001 --inventory
-alt wazuh scan --agent 001 --limit 20
-alt --remote wazuh scan --agent 001 --json
-```
-
-A conta do Manager precisa de acesso de leitura a agentes. A conta do Indexer
-precisa de leitura de pacotes, sistema, hotfixes e vulnerabilidades. A avaliação
-é síncrona e não grava no Wazuh. Com `ALT_CVE_INDEX` configurado, o Alt cruza o
-inventário com os registros CNA locais e anexa as evidências já enriquecidas.
-Nomes de pacotes internos ficam no ambiente durante a avaliação.
-
-Uma correspondência simples de nome, versões com backports ou regras de
-aplicabilidade que exigem contexto adicional são triadas para revisão. O Alt
-só emite `ALT_DETECTED` quando fabricante, produto, ecossistema e versão literal
-afetada são coerentes. A classificação `WAZUH_DETECTED` indica uma detecção
-reportada pelo Wazuh. Uma ausência de detecção no Wazuh não estabelece o estado
-da vulnerabilidade. A resposta indica fontes indisponíveis ou coletas truncadas.
-O estado da coleta descreve a cobertura das fontes consultadas. Regras de
-comparação específicas de distribuições e correções Windows ainda exigem revisão.
-
-## Verificação
-
-Com o pacote instalado no ambiente de desenvolvimento:
-
-```sh
-python -m unittest discover -s tests -v
-```
-
-Os testes cobrem CLI e aliases, conectores simulados, autenticação HTTP, paridade local/remota e leitura de arquivos CVE em fluxo.
+Para verificar o código local em um ambiente Python isolado, instale com `python -m pip install -e '.[server]'` e execute `python -m unittest discover -s tests -v`. Em Debian, a criação do ambiente pode exigir o pacote `python3-venv`.
