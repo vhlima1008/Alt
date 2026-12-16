@@ -6,7 +6,7 @@ import json
 import os
 import re
 import sys
-from ..core import cves, cve_index
+from ..core import cves, cve_index, wazuh, wazuh_correlation
 from ..config import enabled, load_config
 from ..core import InputError, catalog, lookup, provider_environment
 from .render import render, safe
@@ -86,6 +86,19 @@ def parser():
     sync.add_argument("--from", dest="start", metavar="DATA")
     sync.add_argument("--to", dest="end", metavar="DATA")
     json_flag(sync)
+    wazuh_cmd = commands.add_parser("wazuh", help="Consultar o Wazuh em modo somente leitura.", allow_abbrev=False)
+    transport_options(wazuh_cmd)
+    actions = wazuh_cmd.add_subparsers(dest="action", required=True)
+    agents = actions.add_parser("agents", help="Listar agentes do Manager.", allow_abbrev=False)
+    json_flag(agents)
+    details_cmd = actions.add_parser("agent", help="Consultar metadados ou inventário.", allow_abbrev=False)
+    details_cmd.add_argument("agent")
+    details_cmd.add_argument("--inventory", action="store_true")
+    json_flag(details_cmd)
+    scan = actions.add_parser("scan", help="Correlacionar um agente com o índice CVE.", allow_abbrev=False)
+    scan.add_argument("--agent", required=True)
+    scan.add_argument("-n", "--limit", type=int, default=100)
+    json_flag(scan)
     return root
 
 
@@ -177,6 +190,32 @@ def main(argv=None):
                     raise InputError("Datas se aplicam somente com --enrich-only.")
                 result = cve_index.sync(index_path, rebuild=args.rebuild)
             emit(result)
+        elif args.command == "wazuh":
+            if args.action == "agents":
+                data = remote.request("/v1/agents") if remote else wazuh.Manager(os.environ).agents()
+            else:
+                identifier = wazuh.agent_id(args.agent)
+                route = f"/v1/agents/{identifier}"
+                if args.action == "scan":
+                    data = (remote.request(route + "/scan", {"limit": args.limit}) if remote
+                            else wazuh_correlation.scan(identifier, limit=args.limit))
+                elif args.inventory:
+                    data = remote.request(route + "/inventory") if remote else wazuh.snapshot(identifier)
+                else:
+                    data = remote.request(route) if remote else wazuh.Manager(os.environ).agents(identifier)
+            if args.json or args.action == "agent" and args.inventory:
+                emit(data)
+            elif args.action == "scan":
+                agent = data["agent"]
+                print(safe(f"Wazuh · agente {agent['id']} · {data['status']} · {len(data['results'])} de {data['total']}"))
+                for finding in data["results"]:
+                    software = finding["package"]
+                    score = ((finding.get("cve") or {}).get("cvss") or {}).get("score")
+                    print(safe(f"{finding['status']:22} {finding['id']}  {software.get('name') or '—'} "
+                               f"{software.get('version') or '—'}  CVSS {score if score is not None else '—'}"))
+            else:
+                for agent in data["agents"]:
+                    print(safe(f"{agent.get('id', '—')}  {agent.get('name', '—')}  {agent.get('status', '—')}"))
         elif args.command == "sources":
             sources = remote.sources() if remote else catalog(provider_environment())
             if args.json:
@@ -233,7 +272,7 @@ def main(argv=None):
                 render(data, args)
             return int(any(not r["ok"] for r in data["results"]))
         return 0
-    except (ValueError, OverflowError, cves.SourceError) as error:
+    except (ValueError, OverflowError, cves.SourceError, wazuh.WazuhError) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False) if json_mode else str(error), file=sys.stderr)
         return 2
     except KeyboardInterrupt:

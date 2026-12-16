@@ -165,6 +165,36 @@ curl --fail-with-body -H "Authorization: Bearer $ALT_TOKEN" \
 
 O [contrato OpenAPI](openapi.yaml) detalha os parâmetros e as respostas do serviço.
 
+## Wazuh
+
+Configure `ALT_WAZUH_MANAGER_URL` e `ALT_WAZUH_INDEXER_URL` com HTTPS e as portas
+do ambiente (por padrão, 55000 e 9200). Use os pares `_USER` e `_PASSWORD`
+correspondentes em um perfil privado. Para certificados assinados por CA
+interna, configure `_CA` com o arquivo PEM. Defina `ALT_WAZUH_CLUSTER` se
+mais de um cluster compartilhar o Indexer.
+
+```sh
+alt wazuh agents
+alt wazuh agent 001 --inventory
+alt wazuh scan --agent 001 --limit 20
+alt --remote wazuh scan --agent 001 --json
+```
+
+A conta do Manager precisa de acesso de leitura a agentes. A conta do Indexer
+precisa de leitura de pacotes, sistema, hotfixes e vulnerabilidades. A avaliação
+é síncrona e não grava no Wazuh. Com `ALT_CVE_INDEX` configurado, o Alt cruza o
+inventário com os registros CNA locais e anexa as evidências já enriquecidas.
+Nomes de pacotes internos ficam no ambiente durante a avaliação.
+
+Uma correspondência simples de nome, versões com backports ou regras de
+aplicabilidade que exigem contexto adicional são triadas para revisão. O Alt
+só emite `ALT_DETECTED` quando fabricante, produto, ecossistema e versão literal
+afetada são coerentes. A classificação `WAZUH_DETECTED` indica uma detecção
+reportada pelo Wazuh. Uma ausência de detecção no Wazuh não estabelece o estado
+da vulnerabilidade. A resposta indica fontes indisponíveis ou coletas truncadas.
+O estado da coleta descreve a cobertura das fontes consultadas. Regras de
+comparação específicas de distribuições e correções Windows ainda exigem revisão.
+
 ## Verificação
 
 Com o pacote instalado no ambiente de desenvolvimento:

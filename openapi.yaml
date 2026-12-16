@@ -137,7 +137,88 @@ paths:
         '401': {description: Token inválido ou ausente}
         '413': {description: Corpo maior que 16 KiB}
         '502': {description: Registro oficial indisponível}
+  /v1/agents:
+    get:
+      operationId: listWazuhAgents
+      responses:
+        '200': {description: Primeira página dos agentes do Manager}
+        '400': {description: Configuração do Wazuh inválida}
+        '401': {description: Token inválido ou ausente}
+        '502': {description: Manager indisponível}
+  /v1/agents/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      operationId: getWazuhAgent
+      responses:
+        '200': {description: Metadados do agente na resposta agents}
+        '400': {description: Consulta ou configuração inválida}
+        '401': {description: Token inválido ou ausente}
+        '502': {description: Manager indisponível}
+  /v1/agents/{id}/inventory:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      operationId: getWazuhAgentInventory
+      responses:
+        '200': {description: "Pacotes, sistema e hotfixes com estado de cada fonte"}
+        '400': {description: Agente ou configuração inválida}
+        '401': {description: Token inválido ou ausente}
+        '502': {description: Manager indisponível ou escopo do Indexer inconsistente}
+  /v1/agents/{id}/scan:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    post:
+      operationId: scanWazuhAgent
+      summary: Correlacionar o estado de um agente sem gravar no Wazuh.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                limit: {type: integer, minimum: 1, maximum: 1000, default: 100}
+      responses:
+        '200':
+          description: Avaliação síncrona. Fontes incompletas são assinaladas na resposta.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [agent, sources, index, status, results, total]
+                properties:
+                  agent: {type: object}
+                  manager_version: {type: string, nullable: true}
+                  sources: {type: object}
+                  index: {type: object}
+                  status: {type: string, enum: [complete, partial]}
+                  evaluated_at: {type: string, format: date-time}
+                  packages_without_identity: {type: integer}
+                  total: {type: integer}
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, package, status, evidence]
+                      properties:
+                        id: {type: string}
+                        package: {type: object}
+                        status: {type: string, enum: [WAZUH_DETECTED, ALT_DETECTED, POTENTIALLY_AFFECTED, NOT_AFFECTED, INSUFFICIENT_DATA]}
+                        evidence: {type: array, items: {type: object}}
+                        cve: {type: object}
+        '400': {description: Consulta ou configuração inválida}
+        '401': {description: Token inválido ou ausente}
+        '413': {description: Corpo maior que 16 KiB}
+        '502': {description: Manager indisponível ou escopo do Indexer inconsistente}
 components:
+  parameters:
+    AgentId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, pattern: '^[a-zA-Z0-9_-]{1,64}$'}
   securitySchemes:
     bearer: {type: http, scheme: bearer}
   schemas:

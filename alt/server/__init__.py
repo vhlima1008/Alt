@@ -8,7 +8,7 @@ import os
 import re
 import sys
 
-from ..core import cves
+from ..core import cves, wazuh, wazuh_correlation
 from ..config import enabled, load_config
 from ..core import InputError, catalog, lookup, provider_environment
 
@@ -38,7 +38,20 @@ def application(tokens):
             return respond(401, {"error": "Token inválido ou ausente."}, [("WWW-Authenticate", "Bearer")])
         if route == ("GET", "/v1/sources"):
             return respond(200, catalog(provider_environment()))
-        if route not in (("POST", "/v1/lookup"), ("POST", "/v1/cves/search")):
+        agent_route = re.fullmatch(r"/v1/agents/([a-zA-Z0-9_-]{1,64})(?:/(inventory|scan))?", route[1])
+        if route[0] == "GET" and (route[1] == "/v1/agents" or agent_route and agent_route[2] != "scan"):
+            try:
+                if agent_route and agent_route[2] == "inventory":
+                    data = wazuh.snapshot(agent_route[1])
+                else:
+                    data = wazuh.Manager(os.environ).agents(agent_route[1] if agent_route else None)
+                return respond(200, data)
+            except InputError as error:
+                return respond(400, {"message": str(error), "statusCode": 400})
+            except wazuh.WazuhError as error:
+                return respond(502, {"message": str(error), "statusCode": 502})
+        scan_route = route[0] == "POST" and agent_route and agent_route[2] == "scan"
+        if not scan_route and route not in (("POST", "/v1/lookup"), ("POST", "/v1/cves/search")):
             return respond(404, {"message": "Rota não encontrada.", "statusCode": 404})
         try:
             size = int(environ.get("CONTENT_LENGTH") or 0)
@@ -50,13 +63,17 @@ def application(tokens):
         except (ValueError, UnicodeError):
             return respond(400, {"message": "JSON inválido.", "error": "Bad Request", "statusCode": 400})
         try:
+            if scan_route:
+                if not isinstance(query, dict) or query.keys() - {"limit"}:
+                    raise InputError("Informe um objeto de avaliação Wazuh válido.")
+                return respond(200, wazuh_correlation.scan(agent_route[1], limit=query.get("limit", 100)))
             if route[1] == "/v1/cves/search":
                 return respond(200, cves.search(
                     cves.make_query(query), nvd_key=provider_environment().get("NVD_API_KEY"),
                     index_path=os.getenv("ALT_CVE_INDEX"),
                 ))
             result = lookup(query, provider_environment())
-        except cves.SourceError as error:
+        except (cves.SourceError, wazuh.WazuhError) as error:
             return respond(502, {"message": str(error), "statusCode": 502})
         except InputError as error:
             return respond(400, {"message": str(error), "error": "Bad Request", "statusCode": 400})
