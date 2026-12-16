@@ -99,6 +99,9 @@ def parser():
     scan.add_argument("--agent", required=True)
     scan.add_argument("-n", "--limit", type=int, default=100)
     json_flag(scan)
+    tui = commands.add_parser("tui", help="Abrir o terminal interativo.", allow_abbrev=False)
+    transport_options(tui)
+    tui.add_argument("--demo", action="store_true", help="Preparar uma consulta com dados fictícios.")
     return root
 
 
@@ -125,7 +128,7 @@ def compatible_args(args):
     if "--list-sources" in args:
         return ["sources", *(arg for arg in args if arg != "--list-sources")]
     result = [legacy.get(arg, arg) for arg in args]
-    if result[0].startswith("-") and any(arg.split("=", 1)[0] in ("--ip", "--domain", "--hash") for arg in result):
+    if "lookup" not in result and result[0].startswith("-") and any(arg.split("=", 1)[0] in ("--ip", "--domain", "--hash") for arg in result):
         return ["lookup", *result]
     return result
 
@@ -172,7 +175,17 @@ def main(argv=None):
             return 0
         index_path = os.getenv("ALT_CVE_INDEX")
         remote = remote_client(args)
-        if args.command == "cve-sync":
+        if args.command == "tui":
+            if not sys.stdin.isatty() or not sys.stdout.isatty():
+                raise InputError("Execute alt tui em um terminal interativo.")
+            try:
+                from .tui import AltApp, QueryService
+            except ModuleNotFoundError as error:
+                if error.name != "textual":
+                    raise
+                raise InputError("Instale o extra tui para executar alt tui.") from None
+            AltApp(QueryService(remote), demo=args.demo).run()
+        elif args.command == "cve-sync":
             if remote:
                 raise InputError("cve-sync opera no host do índice. Use --local.")
             if not index_path:

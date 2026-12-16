@@ -2,25 +2,9 @@
 
 Inteligência de vulnerabilidades no terminal. Consulte a reputação de indicadores, priorize CVEs e correlacione o inventário do Wazuh.
 
-```text
-$ alt lookup --ip 203.0.113.42 --source abuseipdb --demo
-ALT / 2026-12-16 19:42 UTC
-IP  203.0.113.42
-DEMONSTRAÇÃO · DADOS FICTÍCIOS
-▲ AbuseIPDB  Confiança de abuso 92%
-╭─ AbuseIPDB ─────────────────────────────────╮
-│ ▲ Indícios de abuso                         │
-│ Confiança de abuso    92%                   │
-│ Denúncias em 90 dias  124                   │
-│ Usuários distintos    36                    │
-│ Última denúncia       15/12/2026, 02:06 UTC │
-│ Tipo de uso           Provedor de internet  │
-│ Provedor              Exemplo Telecom       │
-│ Domínio               example.org           │
-╰─────────────────────────────────────────────╯
-```
+![Alt em modo demonstração, com a lista de fontes e os detalhes da consulta](docs/images/alt-tui.png)
 
-A captura acima é da CLI em modo demonstração. A TUI interativa está planejada.
+A interface interativa abre com `alt tui` e usa a paleta ANSI do terminal. Resultados e detalhes ficam lado a lado em janelas largas e empilhados nas estreitas. A captura usa dados fictícios.
 
 ## Instalação
 
@@ -42,11 +26,56 @@ alt lookup --ip 203.0.113.42 --demo
 
 Abra outro terminal se o PATH ainda não refletir o `pipx ensurepath`. Para hospedar a API, use `pipx install '.[server]'`. Se a CLI já estiver instalada, use `pipx install --force '.[server]'` para acrescentar o extra. Para atualizar, rode `pipx reinstall alt-intelligence` após atualizar o checkout.
 
+### Interface interativa
+
+Instale o extra `tui` para habilitar a interface no terminal. Se o Alt já
+estiver instalado via pipx, use `pipx install --force '.[tui]'`.
+
+```sh
+pipx install '.[tui]'
+alt tui --demo
+```
+
+Pressione **Enter** para executar a consulta de demonstração. Use **F1**,
+**F2** e **F3** para alternar entre **Reputação**, **CVEs** e **Fontes**.
+**Tab** percorre os controles e as setas mudam a seleção da tabela para
+consultar os detalhes. **F10** ou **Ctrl+C** fecha a interface.
+
+Na aba **CVEs**, informe um ID ou termo de busca, escolha o período, a
+ordenação e, se desejado, restrinja aos registros KEV. As páginas adicionais
+estão disponíveis quando a consulta usa o índice SQLite. As buscas executam
+em segundo plano. A saída da CLI tradicional continua disponível para scripts.
+
+A TUI usa o Core no modo local. Para usar o servidor configurado no perfil,
+execute `alt tui --remote`. Também é possível passar `--server-url`.
+O extra da interface pode ser combinado com o do servidor usando
+`pipx install '.[server,tui]'`.
+
 ## Exemplos de uso
 
 ### Reputação de indicadores
 
-O exemplo de abertura consulta um IP fictício. Para consultas reais, configure a fonte e confira o catálogo. A disponibilidade abaixo pertence ao ambiente de exemplo.
+Consulta por IP com saída da CLI em modo demonstração.
+
+```text
+$ alt lookup --ip 203.0.113.42 --source abuseipdb --demo
+ALT / 2026-12-16 19:42 UTC
+IP  203.0.113.42
+DEMONSTRAÇÃO · DADOS FICTÍCIOS
+▲ AbuseIPDB  Confiança de abuso 92%
+╭─ AbuseIPDB ─────────────────────────────────╮
+│ ▲ Indícios de abuso                         │
+│ Confiança de abuso    92%                   │
+│ Denúncias em 90 dias  124                   │
+│ Usuários distintos    36                    │
+│ Última denúncia       15/12/2026, 02:06 UTC │
+│ Tipo de uso           Provedor de internet  │
+│ Provedor              Exemplo Telecom       │
+│ Domínio               example.org           │
+╰─────────────────────────────────────────────╯
+```
+
+Para consultas reais, configure a fonte e confira o catálogo. A disponibilidade abaixo pertence ao ambiente de exemplo.
 
 ```text
 $ alt sources
@@ -191,10 +220,10 @@ Por padrão, o serviço escuta em `127.0.0.1:4318`. Use HTTPS para acesso remoto
 
 ## Documentação adicional
 
-- CLI, flags e atalhos: `alt --help`, `alt lookup --help`, `alt cve --help`, `alt cve-sync --help` e `alt wazuh --help`.
+- CLI, flags e atalhos: `alt --help`, `alt lookup --help`, `alt cve --help`, `alt cve-sync --help`, `alt tui --help` e `alt wazuh --help`.
 - Endpoints, parâmetros e respostas: [contrato OpenAPI](openapi.yaml).
 - Ambiente isolado de desenvolvimento: [Python venv](https://docs.python.org/3/library/venv.html).
 - Interfaces oficiais do Wazuh: [Manager API](https://documentation.wazuh.com/current/user-manual/api/reference.html) e [Indexer API](https://documentation.wazuh.com/current/user-manual/indexer-api/reference.html).
 - Fontes de CVE: [CVEProject](https://github.com/CVEProject/cvelistV5), [NVD](https://nvd.nist.gov/developers/vulnerabilities), [FIRST EPSS](https://www.first.org/epss/data.html) e [CISA KEV](https://github.com/CISAGov/kev-data).
 
-Para verificar o código local em um ambiente Python isolado, instale com `python -m pip install -e '.[server]'` e execute `python -m unittest discover -s tests -v`. Em Debian, a criação do ambiente pode exigir o pacote `python3-venv`.
+Para verificar o código local em um ambiente Python isolado, instale com `python -m pip install -e '.[server,tui]'` e execute `python -m unittest discover -s tests -v`. Em Debian, a criação do ambiente pode exigir o pacote `python3-venv`.
