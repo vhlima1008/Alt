@@ -17,6 +17,16 @@ Abra um novo terminal após `pipx ensurepath` se necessário. Para atualizar uma
 
 Para uma instalação de desenvolvimento, use `python3 -m venv .venv` e `.venv/bin/python -m pip install -e .`. Em distribuições Debian, a criação do ambiente pode exigir `python3-venv`. Com uv, use `uv venv .venv` e `uv pip install -e .`.
 
+## Instalação do Server
+
+A instalação padrão da CLI dispensa o servidor WSGI. Para hospedar a API, instale o extra `server`:
+
+```sh
+pipx install '.[server]'
+```
+
+Se a CLI já foi instalada com pipx, use `pipx install --force '.[server]'` para incluir o extra. Em ambiente virtual, use `python -m pip install -e '.[server]'`.
+
 ## Configuração
 
 A CLI e o serviço usam `${XDG_CONFIG_HOME:-$HOME/.config}/alt/.env` por padrão. Para criar o arquivo a partir deste checkout:
@@ -27,7 +37,7 @@ install -d -m 700 "$alt_config"
 (umask 077 && set -C && cat .env.example > "$alt_config/.env")
 ```
 
-O comando preserva um arquivo existente. Use `ALT_ENV_FILE=/caminho/absoluto/.env` para apontar para a configuração anterior. Um checkout instalado em modo editável também aceita o `.env` na raiz. Variáveis exportadas no ambiente têm precedência.
+O comando preserva um arquivo existente. Use `ALT_ENV_FILE=/caminho/absoluto/.env` para apontar para a configuração anterior. Um checkout instalado em modo editável também aceita o `.env` na raiz. Variáveis exportadas no ambiente têm precedência. Use `ALT_CLI_ENV_FILE` e `ALT_SERVER_ENV_FILE` para selecionar arquivos dedicados, com prioridade sobre `ALT_ENV_FILE`.
 
 | Variável | Uso |
 | --- | --- |
@@ -35,6 +45,9 @@ O comando preserva um arquivo existente. Use `ALT_ENV_FILE=/caminho/absoluto/.en
 | `ALT_SERVER_ENABLED` | Ativa o serviço HTTP. Padrão `false`. |
 | `ALT_HOST`, `ALT_PORT` | Endereço do serviço. Padrão `127.0.0.1:4318`. |
 | `ALT_API_TOKENS` | Tokens do serviço separados por vírgula, com pelo menos 32 caracteres cada. |
+| `ALT_MODE` | Modo padrão da CLI. Use `local` ou `remote`. Padrão `local`. |
+| `ALT_SERVER_URL` | URL da instância no modo remoto. |
+| `ALT_API_KEY` | Token do Alt usado pela CLI remota. Deve corresponder a um token de `ALT_API_TOKENS` no servidor. |
 | `VIRUSTOTAL_API_KEY` | VirusTotal (`virustotal`). |
 | `ABUSEIPDB_API_KEY` | AbuseIPDB (`abuseipdb`). |
 | `GREYNOISE_API_KEY` | GreyNoise (`greynoise`). |
@@ -62,6 +75,19 @@ Use [.env.example](.env.example) como modelo. Mantenha chaves e tokens no arquiv
 `alt lookup` usa todas as fontes configuradas e compatíveis por padrão (`-a` ou `--all-sources`). Use `-s` ou `--source` para limitar os envios. Os atalhos dos tipos são `-i`, `-d` e `-H`. Opções com valor aceitam espaço ou `=`. Use `-h` para ajuda, `-V` para versão e `-j` para JSON. A saída JSON, compacta e detalhada são mutuamente exclusivas.
 
 Consultas reais enviam o indicador às fontes selecionadas. Códigos de saída: `0` para sucesso, `1` para falha parcial ou total de provedores na consulta de reputação e `2` para erro do comando.
+
+### Modo remoto
+
+Use `--remote` para consultar a instância definida em `ALT_SERVER_URL`, ou informe `--server-url` diretamente. Grave `ALT_API_KEY` no perfil privado da CLI. As credenciais dos provedores permanecem no Server. HTTPS é obrigatório fora do loopback.
+
+```sh
+alt --remote sources --json
+alt lookup --server-url https://alt.example.org --ip 203.0.113.42 --demo
+alt --remote cve CVE-2024-30051 --enrich --json
+alt --local sources
+```
+
+Catálogo, reputação e CVEs usam o mesmo contrato e o mesmo Core nos dois modos. `--local` substitui um padrão remoto para a execução atual.
 
 ### CVEs
 
@@ -97,7 +123,7 @@ O JSON preserva o registro oficial integral em `original` e entrega evidências 
 
 ## Serviço HTTP
 
-O mesmo pacote instala `alt-server`. Defina `ALT_SERVER_ENABLED=true` e `ALT_API_TOKENS` na configuração. Use um token aleatório por cliente, gerado com `openssl rand -hex 32`.
+Com o extra `server` instalado, defina `ALT_SERVER_ENABLED=true` e `ALT_API_TOKENS` na configuração. Use um token aleatório por cliente, gerado com `openssl rand -hex 32`.
 
 ```sh
 alt-server
@@ -129,4 +155,4 @@ Com o pacote instalado no ambiente de desenvolvimento:
 python -m unittest discover -s tests -v
 ```
 
-Os testes cobrem CLI e aliases, conectores simulados, autenticação HTTP e leitura de arquivos CVE em fluxo.
+Os testes cobrem CLI e aliases, conectores simulados, autenticação HTTP, paridade local/remota e leitura de arquivos CVE em fluxo.

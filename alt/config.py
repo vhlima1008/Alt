@@ -6,15 +6,16 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 
-def load_config():
-    explicit = os.getenv("ALT_ENV_FILE")
+def load_config(component=None):
+    profile = os.getenv(f"ALT_{component}_ENV_FILE") if component else None
+    explicit = profile or os.getenv("ALT_ENV_FILE")
     root = Path(__file__).resolve().parent.parent
     local = root / ".env"
     config_home = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
     if explicit:
         path = Path(explicit)
         if not path.is_file():
-            raise ValueError("ALT_ENV_FILE não encontrado.")
+            raise ValueError("Arquivo de configuração indicado não encontrado.")
     elif (root / "pyproject.toml").is_file() and local.is_file():
         path = local
     else:

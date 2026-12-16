@@ -8,11 +8,9 @@ import os
 import re
 import sys
 
-from waitress import serve
-
-from . import cves
-from .config import enabled, load_config
-from .core import InputError, catalog, lookup
+from ..core import cves
+from ..config import enabled, load_config
+from ..core import InputError, catalog, lookup, provider_environment
 
 MAX_BODY = 16 * 1024
 
@@ -39,7 +37,7 @@ def application(tokens):
         if not match or not any([compare_digest(supplied, digest) for digest in digests]):
             return respond(401, {"error": "Token inválido ou ausente."}, [("WWW-Authenticate", "Bearer")])
         if route == ("GET", "/v1/sources"):
-            return respond(200, catalog())
+            return respond(200, catalog(provider_environment()))
         if route not in (("POST", "/v1/lookup"), ("POST", "/v1/cves/search")):
             return respond(404, {"message": "Rota não encontrada.", "statusCode": 404})
         try:
@@ -53,8 +51,8 @@ def application(tokens):
             return respond(400, {"message": "JSON inválido.", "error": "Bad Request", "statusCode": 400})
         try:
             if route[1] == "/v1/cves/search":
-                return respond(200, cves.search(cves.make_query(query), nvd_key=os.getenv("NVD_API_KEY")))
-            result = lookup(query)
+                return respond(200, cves.search(cves.make_query(query), nvd_key=provider_environment().get("NVD_API_KEY")))
+            result = lookup(query, provider_environment())
         except cves.SourceError as error:
             return respond(502, {"message": str(error), "statusCode": 502})
         except InputError as error:
@@ -66,7 +64,7 @@ def application(tokens):
 
 def main():
     try:
-        load_config()
+        load_config("SERVER")
         if not enabled("SERVER"):
             print("Servidor desativado em ALT_SERVER_ENABLED.")
             return 0
@@ -76,6 +74,11 @@ def main():
             raise ValueError("ALT_PORT deve estar entre 1 e 65535.")
         tokens = [token.strip() for token in os.getenv("ALT_API_TOKENS", "").split(",")]
         app = application(tokens)
+        try:
+            from waitress import serve
+        except ImportError:
+            print("Instale o extra server para executar alt-server.", file=sys.stderr)
+            return 1
         print(f"Alt HTTP em http://{host}:{port}", flush=True)
         serve(app, host=host, port=port, max_request_body_size=MAX_BODY, expose_tracebacks=False)
     except (ValueError, OSError) as error:

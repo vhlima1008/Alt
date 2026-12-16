@@ -145,6 +145,13 @@ ENGINES = (
 )
 
 
+def provider_environment(env=None):
+    """Pass only provider credentials through the interface boundary."""
+    env = os.environ if env is None else env
+    keys = {engine.key for engine in ENGINES} | {"NVD_API_KEY"}
+    return {key: env[key] for key in keys if key in env}
+
+
 def catalog(env=None):
     env = os.environ if env is None else env
     return [{"id": engine.id, "name": engine.name, "accepts": list(engine.accepts),

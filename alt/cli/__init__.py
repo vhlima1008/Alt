@@ -6,21 +6,11 @@ import json
 import os
 import re
 import sys
-import unicodedata
-
-from rich.console import Console
-from rich.panel import Panel
-from rich.table import Table
-from rich.text import Text
-
-from . import cves
-from .config import enabled, load_config
-from .core import InputError, catalog, lookup
-
-COLORS = {"red": "bright_red", "orange": "yellow", "blue": "cyan",
-          "green": "green", "grey": "bright_black"}
-BADGES = {"red": "!", "orange": "▲", "blue": "i", "green": "✓", "grey": "?"}
-
+from ..core import cves
+from ..config import enabled, load_config
+from ..core import InputError, catalog, lookup, provider_environment
+from .render import render, safe
+from .remote import RemoteClient
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
@@ -31,13 +21,26 @@ def json_flag(parser):
     parser.add_argument("-j", "--json", action="store_true", help="Emitir JSON.")
 
 
+def transport_options(parser):
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--local", dest="mode", action="store_const", const="local",
+                       default=argparse.SUPPRESS, help="Consultar diretamente pelo Core.")
+    modes.add_argument("--remote", dest="mode", action="store_const", const="remote",
+                       default=argparse.SUPPRESS, help="Consultar uma instância do Alt Server.")
+    parser.add_argument("--server-url", default=argparse.SUPPRESS, metavar="URL",
+                        help="Endereço do Alt Server. Implica modo remoto na ausência de uma seleção explícita.")
+
+
 def parser():
     root = Parser(prog="alt", description="Reputação de indicadores e CVEs oficiais.", allow_abbrev=False)
     root.add_argument("-V", "--version", action="version", version=f"Alt {version('alt-intelligence')}")
+    transport_options(root)
     commands = root.add_subparsers(dest="command")
     sources = commands.add_parser("sources", help="Listar fontes.", allow_abbrev=False)
+    transport_options(sources)
     json_flag(sources)
     reputation = commands.add_parser("lookup", help="Consultar reputação.", allow_abbrev=False)
+    transport_options(reputation)
     indicator = reputation.add_mutually_exclusive_group(required=True)
     indicator.add_argument("-i", "--ip", metavar="IP")
     indicator.add_argument("-d", "--domain", metavar="DOMÍNIO")
@@ -52,6 +55,7 @@ def parser():
     reputation.add_argument("--no-color", action="store_true")
     reputation.add_argument("--demo", action="store_true", help="Dados fictícios, sem consultas externas.")
     cve = commands.add_parser("cve", help="Consultar registros oficiais de CVE.", allow_abbrev=False)
+    transport_options(cve)
     cve.add_argument("id", nargs="?", metavar="CVE-ID")
     release = cve.add_mutually_exclusive_group()
     release.add_argument("--latest", action="store_const", const="latest", dest="release")
@@ -79,10 +83,11 @@ def compatible_args(args):
     if not args:
         return args
     legacy = {"-ip": "--ip", "-domain": "--domain", "-hash": "--hash"}
-    if args[0] == "cve":
-        result = [args[0]]
+    if "cve" in args:
+        position = args.index("cve")
+        result = args[:position + 1]
         seen = set()
-        for token in args[1:]:
+        for token in args[position + 1:]:
             if re.fullmatch(r"--[1-9]\d*[hdw]", token):
                 token = "--since=" + token[2:]
             elif re.fullmatch(r"--5\.\d+\.\d+", token):
@@ -102,64 +107,28 @@ def compatible_args(args):
     return result
 
 
-def cve_query(args, now=None):
+def cve_options(args):
     options = vars(args).copy()
     options["from"] = options.pop("start")
     options["to"] = options.pop("end")
     options["search"] = options.pop("search_by")
-    return cves.make_query(
-        {key: value for key, value in options.items() if value is not None and key not in ("command", "json")},
-        now=now,
-    )
+    return {key: value for key, value in options.items()
+            if value is not None and key not in ("command", "json", "mode", "server_url")}
 
 
-def safe(value):
-    return "".join(" " if unicodedata.category(char) in ("Cc", "Cf") else char for char in str(value))
+def cve_query(args, now=None):
+    return cves.make_query(cve_options(args), now=now)
 
 
-def compact_metric(item):
-    if not item["ok"]:
-        return item["error"]
-    fields = item["report"]["fields"]
-    source = item["source"]
-    if source == "virustotal":
-        return f"{fields['Malicioso']} maliciosos · {fields['Suspeito']} suspeitos"
-    labels = {"abuseipdb": "Confiança de abuso", "greynoise": "Classificação",
-              "otx": "Pulses relacionados", "threatfox": "Correspondências", "urlhaus": "URLs associadas"}
-    label = labels[source]
-    return f"{label} {fields[label]}" if source != "greynoise" else fields[label]
+def remote_client(args):
+    address = getattr(args, "server_url", None)
+    mode = getattr(args, "mode", None) or ("remote" if address else os.getenv("ALT_MODE", "local"))
+    if mode == "local":
+        return None
+    if mode != "remote":
+        raise InputError("ALT_MODE deve ser local ou remote.")
+    return RemoteClient(address or os.getenv("ALT_SERVER_URL"), os.getenv("ALT_API_KEY"))
 
-
-def render(data, args):
-    console = Console(no_color=args.no_color or "NO_COLOR" in os.environ or os.getenv("TERM") == "dumb",
-                      markup=False, highlight=False, width=None)
-    console.print(Text(f"ALT / {data['queriedAt'][:16].replace('T', ' ')} UTC", style="bold cyan"))
-    console.print(f"{data['type'].upper()}  {safe(data['value'])}")
-    if data["demo"]:
-        console.print(Text("DEMONSTRAÇÃO · DADOS FICTÍCIOS", style="yellow"))
-    for item in data["results"]:
-        alert = item["report"]["alert"] if item["ok"] else {"tone": "red"}
-        badge = BADGES[alert["tone"]] if item["ok"] else "×"
-        console.print(Text(f"{badge} {item['name']}  {safe(compact_metric(item))}", style=COLORS[alert["tone"]]))
-    if args.compact:
-        return
-    for item in data["results"]:
-        if not item["ok"]:
-            continue
-        result = item["report"]
-        alert = result["alert"]
-        table = Table.grid(padding=(0, 2))
-        table.add_column(style="bold")
-        table.add_column(overflow="fold")
-        table.add_row(Text(f"{BADGES[alert['tone']]} {safe(alert['label'])}", style=COLORS[alert["tone"]]))
-        for label, value in result["fields"].items():
-            table.add_row(Text(label), Text(safe(value)))
-        if args.details:
-            table.add_row(Text("Resumo"), Text(safe(result["summary"])))
-            if alert.get("task"):
-                table.add_row(Text("[ ] Triagem"), Text(safe(alert["task"])))
-        console.print(Panel(table, title=Text(item["name"]), title_align="left",
-                            border_style=COLORS[alert["tone"]], expand=False))
 
 
 def emit(data):
@@ -170,7 +139,7 @@ def main(argv=None):
     raw = sys.argv[1:] if argv is None else argv
     json_mode = "--json" in raw or "-j" in raw
     try:
-        load_config()
+        load_config("CLI")
         command = parser()
         args = command.parse_args(compatible_args(raw))
         if not enabled("CLI"):
@@ -178,8 +147,9 @@ def main(argv=None):
         if args.command is None:
             command.print_help()
             return 0
+        remote = remote_client(args)
         if args.command == "sources":
-            sources = catalog()
+            sources = remote.sources() if remote else catalog(provider_environment())
             if args.json:
                 emit(sources)
             else:
@@ -187,7 +157,8 @@ def main(argv=None):
                     state = "ativa" if item["configured"] else "sem chave"
                     print(f"{item['id']:15} {state:9} {', '.join(item['accepts'])}")
         elif args.command == "cve":
-            data = cves.search(cve_query(args), nvd_key=os.getenv("NVD_API_KEY"))
+            data = (remote.cves(cve_options(args)) if remote else
+                    cves.search(cve_query(args), nvd_key=provider_environment().get("NVD_API_KEY")))
             if args.json:
                 emit(data)
             else:
@@ -214,8 +185,9 @@ def main(argv=None):
         else:
             kind, value = next((key, getattr(args, key)) for key in ("ip", "domain", "hash")
                                if getattr(args, key) is not None)
-            data = lookup({"type": kind, "value": value, "demo": args.demo,
-                           "sources": [s.strip() for s in args.source.split(",")] if args.source else "all"})
+            query = {"type": kind, "value": value, "demo": args.demo,
+                     "sources": [s.strip() for s in args.source.split(",")] if args.source else "all"}
+            data = remote.lookup(query) if remote else lookup(query, provider_environment())
             if args.json:
                 emit(data)
             else:
