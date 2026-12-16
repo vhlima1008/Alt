@@ -1,217 +1,108 @@
 # Alt
 
-Serviço e CLI para consultar reputação de indicadores. O projeto roda com Node.js 22, TypeScript e NestJS. Não depende do AFFiNE. A integração futura do AFFiNE será cliente HTTP.
+CLI e serviço HTTP para consultar reputação de indicadores e pesquisar registros oficiais de CVE pelo terminal.
 
-| Módulo | Responsabilidade |
-| --- | --- |
-| [Core](src/core/index.ts) | Valida o indicador, seleciona fontes, executa consultas e isola erros. Os [relatórios](src/core/reports.ts) contêm alertas, resumo e campos estruturados. |
-| [Server](src/server/index.ts) | Expõe o core via HTTP com autenticação por token. |
-| [CLI](src/cli/index.ts) | Chama o core no próprio processo. Não abre porta e não requer servidor. |
+## Instalação
 
-## Instalação da CLI
+Requisitos para a instalação local da CLI: Linux ou macOS, Node.js 22.12+ e npm. A versão usada no projeto está em [.nvmrc](.nvmrc).
 
-Use Linux ou macOS, terminal UTF-8, npm e Node.js 22.12 ou superior. O projeto foi testado no Linux com a versão indicada em [.nvmrc](.nvmrc). Se usar nvm, execute `nvm install` e `nvm use` na raiz do Alt. O instalador funciona por usuário e dispensa sudo.
-
-### 1. Instalar e validar
-
-Execute os comandos na pasta que contém `package-lock.json`.
+Na raiz do repositório:
 
 ```sh
-node --version
 npm ci
-npm test
 npm run install:cli
 export PATH="$HOME/.local/bin:$PATH"
-command -v alt
 alt --version
-alt -ip 203.0.113.42 --source virustotal,abuseipdb --demo
+alt lookup --ip 203.0.113.42 --demo
 ```
 
-Se necessário, adicione a linha de PATH ao perfil do shell. O [instalador](scripts/install-cli.mjs) compila o projeto, reúne a CLI e o core em um executável JavaScript e testa a demonstração antes da troca. Nenhum servidor é iniciado. O executável requer o Node usado durante a instalação.
+Adicione o export de PATH ao perfil do seu shell se necessário. O instalador grava o executável em `~/.local/bin/alt` e imprime o caminho da configuração. Para atualizar, repita a instalação após atualizar o código. Para remover a CLI e preservar a configuração, execute `npm run uninstall:cli`.
 
-| Arquivo | Função |
+## Configuração
+
+A CLI recém-instalada usa `~/.config/alt/.env`. Instalações migradas podem continuar usando o caminho anterior. O servidor e a CLI executada a partir de `dist` usam o `.env` na raiz do projeto. Defina `ALT_ENV_FILE` com um caminho absoluto para selecionar outro arquivo. Variáveis exportadas no ambiente têm precedência.
+
+| Variável | Uso |
 | --- | --- |
-| `~/.local/bin/alt` | Comando do usuário, modo 700 |
-| `~/.config/alt/.env` | Configuração de uma instalação nova, modo 600 |
-| `<raiz do Alt>/.env` | Configuração do servidor, do modo de desenvolvimento e das instalações migradas do primeiro lançador local |
+| `ALT_CLI_ENABLED` | Ativa a CLI. Padrão `true`. |
+| `ALT_SERVER_ENABLED` | Ativa o serviço HTTP. Padrão `false`. |
+| `ALT_HOST`, `ALT_PORT` | Endereço do serviço. Padrão `127.0.0.1:4318`. |
+| `ALT_API_TOKENS` | Tokens do serviço separados por vírgula, com pelo menos 32 caracteres cada. |
+| `VIRUSTOTAL_API_KEY` | VirusTotal (`virustotal`). |
+| `ABUSEIPDB_API_KEY` | AbuseIPDB (`abuseipdb`). |
+| `GREYNOISE_API_KEY` | GreyNoise (`greynoise`). |
+| `OTX_API_KEY` | AlienVault OTX (`otx`). |
+| `ABUSECH_API_KEY` | ThreatFox (`threatfox`) e URLhaus (`urlhaus`). |
 
-O instalador informa o caminho efetivo da configuração. O executável contém o caminho do arquivo, sem incorporar seus valores. Um comando de outro projeto no destino interrompe a instalação. Use `type -a alt` para diagnosticar conflitos no PATH.
+Use [.env.example](.env.example) como modelo. Mantenha chaves e tokens no arquivo privado, com permissão `600`. A CLI lê o arquivo a cada execução. Reinicie o serviço após alterações. O modo `--demo` e as consultas de CVE dispensam chaves de provedores.
 
-### 2. Habilitar provedores
+## CLI
 
-Edite o arquivo informado pelo instalador. Preencha apenas as variáveis das fontes autorizadas, listadas em [Fontes e credenciais](#fontes-e-credenciais). Mantenha as credenciais fora de scripts, histórico do terminal e controle de versão.
+| Ação | Exemplo |
+| --- | --- |
+| Ajuda geral ou de um subcomando | `alt --help`, `alt lookup --help`, `alt sources --help`, `alt cve --help` |
+| Versão instalada | `alt --version` |
+| Fontes configuradas e tipos aceitos | `alt sources` ou `alt sources --json` |
+| Consulta de IP | `alt lookup --ip "$IP"` |
+| Consulta de domínio com fonte explícita | `alt lookup --domain "$DOMAIN" --source otx` |
+| Consulta de hash com múltiplas fontes | `alt lookup --hash "$SHA256" --source virustotal,threatfox` |
+| Demonstração sem chamadas externas | `alt lookup --ip 203.0.113.42 --demo` |
+| Resumo compacto | `alt lookup --ip 203.0.113.42 --demo --compact` |
+| Relatório detalhado | `alt lookup --ip 203.0.113.42 --demo --details` |
+| Saída sem cores | `alt lookup --ip 203.0.113.42 --demo --no-color` |
+| Saída para scripts | `alt lookup --ip 203.0.113.42 --demo --json` |
 
-```sh
-alt --list-sources
-# Usar outro perfil somente nesta execução
-ALT_ENV_FILE="$HOME/.config/alt/.env" alt --list-sources
-```
+`alt lookup` usa todas as fontes configuradas e compatíveis por padrão (`-a` ou `--all-sources`). Use `-s` ou `--source` para limitar os envios. Os atalhos dos tipos são `-i`, `-d` e `-H`. Opções com valor aceitam espaço ou `=`. Use `-h` para ajuda, `-V` para versão e `-j` para JSON. A saída JSON, compacta e detalhada são mutuamente exclusivas.
 
-O arquivo é lido a cada chamada da CLI. O processo do servidor requer reinicialização. As variáveis já exportadas pelo shell prevalecem sobre o arquivo. O caminho absoluto de `ALT_ENV_FILE` substitui a localização padrão. O diretório atual não altera o perfil escolhido.
+Consultas reais enviam o indicador às fontes selecionadas. Códigos de saída: `0` para sucesso, `1` para falha parcial ou total de provedores na consulta de reputação e `2` para erro do comando.
 
-### 3. Atualizar ou remover
+### CVEs
 
-Após obter a revisão desejada do código, repita `npm ci`, `npm test` e `npm run install:cli`. A instalação preserva a configuração. Faça o mesmo após mudar de versão ou caminho do Node. Para reverter, reinstale a revisão anterior com o respectivo lockfile.
+Fonte oficial [CVEProject/cvelistV5](https://github.com/CVEProject/cvelistV5).
 
-```sh
-npm run uninstall:cli
-```
+| Ação | Exemplo |
+| --- | --- |
+| Consultar um ID | `alt cve CVE-2024-30051` |
+| Listar registros da branch principal | `alt cve` |
+| Consultar a última release | `alt cve --latest --limit 10` |
+| Selecionar uma tag e uma versão de esquema | `alt cve --release cve_2026-12-16_1500Z --schema 5.1.1` |
+| Buscar em ID, publicador, título, descrição, fornecedor ou produto | `alt cve --search-by microsoft` |
+| Filtrar pelo publicador | `alt cve --assigner microsoft` |
+| Filtrar por período relativo | `alt cve --since 24h`, `alt cve --since 2d`, `alt cve --since 1w` |
+| Filtrar por datas absolutas | `alt cve --from 2026-12-01 --to 2026-12-15` |
+| Combinar filtros com saída JSON | `alt cve -a microsoft --since 2d -n 10 -j` |
 
-A remoção mantém os arquivos de configuração e o servidor independente. Ao desativar definitivamente um ambiente, revogue as credenciais associadas.
+No comando `cve`, `-a` equivale a `--assigner`, `-s` a `--search-by` e `-n` a `--limit`. Datas absolutas são inclusivas em UTC. Períodos filtram a data de publicação. O limite padrão é 20 e aceita de 1 a 1000. Consultas por ID baixam um JSON. Listagens leem o arquivo oficial em fluxo e podem consumir bastante banda.
 
-### Desenvolvimento sem instalação
+Compatibilidade com scripts existentes: `alt -ip`, `alt -domain`, `alt -hash`, `alt --list-sources` e as formas antigas de filtros CVE, como `--24h` e `--5.1.1`, continuam aceitos.
+
+## Serviço HTTP
+
+Na raiz do projeto, prepare a instalação:
 
 ```sh
 npm ci
 npm run build
 (umask 077 && cp -n .env.example .env)
-node dist/cli/index.js --help
 ```
 
-O comando instalado é uma cópia independente. Durante o desenvolvimento, use `npm run build` e `npm run cli -- --help` para testar o código local.
+Defina `ALT_SERVER_ENABLED=true` e `ALT_API_TOKENS` no `.env`. Use um token aleatório por cliente, gerado com `openssl rand -hex 32`. Inicie com `npm start`. Para acesso remoto, configure TLS e limites de requisições no proxy reverso.
 
-## Terminal
-
-A visão padrão mostra o indicador, o horário UTC, um resumo e um quadro por fonte. Abaixo está uma execução local com dados fictícios. O horário varia por execução.
-
-```text
-  ▄▀█  █    ▀█▀   ALT  /  2026-12-16 15:18 UTC
-  █▀█  █▄▄   █    IP  203.0.113.42
-DEMONSTRAÇÃO · DADOS FICTÍCIOS
-
-! VirusTotal  12 maliciosos · 3 suspeitos   ▲ AbuseIPDB  abuso 92%
-
-╭─ VirusTotal ──────────────────────────────────────╮
-│ !  Classificação maliciosa em pelo menos um motor │
-│ Última análise   15/12/2025, 12:00 UTC            │
-│ Malicioso        12                               │
-│ Suspeito         3                                │
-│ Inofensivo       61                               │
-│ Sem veredito     16                               │
-│ Tempo esgotado   2                                │
-╰───────────────────────────────────────────────────╯
-
-╭─ AbuseIPDB ──────────────────────────────────╮
-│ ▲  Indícios de abuso                         │
-│ Confiança de abuso     92%                   │
-│ Denúncias em 90 dias   124                   │
-│ Usuários distintos     36                    │
-│ Última denúncia        15/12/2026, 02:06 UTC │
-│ Tipo de uso            Provedor de internet  │
-│ Provedor               Exemplo Telecom       │
-│ Domínio                example.org           │
-╰──────────────────────────────────────────────╯
-```
-
-| Opção | Uso |
+| Rota | Uso |
 | --- | --- |
-| Sem opção de formato | Resumo e quadros com campos alinhados |
-| `--compact` | Indicador e principais métricas de cada fonte |
-| `--details` | Quadros, interpretação e tarefa sugerida quando aplicável |
-| `--json` | Contrato estruturado para automação, sem desenho ou cores |
-| `--no-color` | Desativa sequências ANSI para a consulta atual |
-
-Escolha apenas um entre `--compact`, `--details` e `--json`. Redirecionar a saída desativa as cores automaticamente. Use `NO_COLOR=1` para toda a sessão. As linhas se ajustam à largura disponível, entre 16 e 84 colunas.
-
-| Símbolo | Significado na triagem |
-| --- | --- |
-| ! vermelho | Pelo menos uma classificação maliciosa explícita |
-| ▲ amarelo | Indício ou associação que merece revisão |
-| i ciano | Contexto, por exemplo menções em publicações |
-| ✓ verde | Classificação benigna explícita |
-| ? cinza | Evidência inconclusiva |
-| × vermelho | Falha técnica, sem veredito dessa fonte |
-
-As cores representam a interpretação do Alt. A confiança de abuso do AbuseIPDB e o número de motores do VirusTotal usam escalas diferentes. Uma indicação benigna isolada não garante segurança.
-
-### Exemplos
+| `GET /health` | Estado do serviço |
+| `GET /v1/sources` | Catálogo de fontes com autenticação Bearer |
+| `POST /v1/lookup` | Consulta de reputação com autenticação Bearer |
 
 ```sh
-alt --help
-alt -ip 203.0.113.42 --all-sources --demo --compact
-alt -ip 203.0.113.42 --source virustotal --demo --details
-alt --list-sources
-alt -ip 203.0.113.42 --all-sources --demo
-alt -ip 203.0.113.42 --source virustotal,abuseipdb --demo --json
-```
-
-A demonstração usa somente o IP de documentação acima e respostas fictícias locais. Sem `--demo`, a consulta envia o indicador às fontes escolhidas. Só envie dados que possam ser compartilhados com esses serviços. Mesmo no modo CLI, consultas reais precisam de internet e chaves. Exemplos com variáveis preenchidas pelo operador:
-
-```sh
-alt -ip "$IP" --all-sources
-alt -domain "$DOMAIN" --source otx
-alt -hash "$SHA256" --source virustotal,threatfox --json
-```
-
-Escolha exatamente um tipo e um seletor. `--all-sources` usa todas as fontes compatíveis com chave presente. Com `--source`, uma lista incompatível ou sem credenciais falha antes dos envios. Uma chave presente não garante autorização do fornecedor. O modo JSON escreve o resultado em stdout e erros de entrada em stderr. Código de saída 0 para sucesso, 1 para falha parcial ou total de provedores, 2 para uso ou configuração inválida. Use `NO_COLOR=1` para remover as cores.
-
-## Fontes e credenciais
-
-| ID da fonte | Variável | Tipos aceitos |
-| --- | --- | --- |
-| [virustotal](https://docs.virustotal.com/reference/ip-object) | VIRUSTOTAL_API_KEY | IP, domínio e hash |
-| [abuseipdb](https://docs.abuseipdb.com/) | ABUSEIPDB_API_KEY | IPv4 e IPv6 |
-| [greynoise](https://docs.greynoise.io/reference/getcommunityip) | GREYNOISE_API_KEY | IPv4 |
-| [otx](https://github.com/AlienVault-OTX/OTX-Python-SDK) | OTX_API_KEY | IP, domínio e hash |
-| [threatfox](https://threatfox.abuse.ch/api/) | ABUSECH_API_KEY | IP, domínio e hash |
-| [urlhaus](https://urlhaus.abuse.ch/api/) | ABUSECH_API_KEY | IP, domínio, MD5 e SHA256 |
-
-Hash inclui MD5, SHA1 e SHA256, salvo indicação na tabela. Para domínios, use somente o nome DNS em ASCII. A URL completa não é aceita. Os testes usam respostas simuladas. A documentação detalhada do URLhaus exige login.
-
-## Operação independente
-
-| ALT_CLI_ENABLED | ALT_SERVER_ENABLED | Efeito |
-| --- | --- | --- |
-| true | false | Apenas terminal, padrão do exemplo |
-| false | true | Apenas serviço |
-| true | true | Ambos |
-| false | false | Entradas desativadas |
-
-As opções controlam os pontos de entrada. Em uma infraestrutura compartilhada, rode o processo do servidor com uma conta própria e mantenha o arquivo de credenciais privado. Para separar permissões e chaves entre modos, use arquivos distintos via ALT_ENV_FILE.
-
-## Serviço HTTP
-
-Na raiz do projeto, siga a preparação de [desenvolvimento sem instalação](#desenvolvimento-sem-instalação). O serviço depende do conteúdo de `dist/server` e das dependências npm. O instalador da CLI não distribui o servidor.
-
-Habilite ALT_SERVER_ENABLED no .env. Configure ALT_API_TOKENS com um segredo aleatório por cliente, separado por vírgulas. Cada token deve conter pelo menos 32 caracteres sem espaços. Gere os tokens localmente, por exemplo com `openssl rand -hex 32`. Distribua apenas o token de cada aplicação. Todos têm acesso às mesmas fontes. Remova o token e reinicie o serviço para revogar o acesso.
-
-```sh
-npm start
-```
-
-O endereço padrão é http://127.0.0.1:4318. Para outras máquinas, publique o serviço atrás de um proxy com TLS e limites de requisições. ALT_HOST e ALT_PORT controlam a interface e a porta. O processo roda em primeiro plano. Configure o supervisor do servidor para executar `node dist/server/index.js` se precisar de inicialização automática. Use clientes de servidor para manter tokens fora do navegador.
-
-[Contrato OpenAPI](openapi.yaml). GET /health é público. GET /v1/sources e POST /v1/lookup exigem autenticação. Exemplo com ALT_TOKEN definido no ambiente do cliente:
-
-```sh
-curl -sS http://127.0.0.1:4318/health
-curl -sS -H "Authorization: Bearer $ALT_TOKEN" http://127.0.0.1:4318/v1/sources
-curl -sS -H "Authorization: Bearer $ALT_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"type":"ip","value":"203.0.113.42","sources":["virustotal","otx"],"demo":true}' \
+curl --fail-with-body -H "Authorization: Bearer $ALT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"type":"ip","value":"203.0.113.42","sources":"all","demo":true}' \
   http://127.0.0.1:4318/v1/lookup
 ```
 
-Para todas as fontes, use `"sources":"all"`. Cada resposta inclui o indicador, a data UTC, o sinalizador demo e results. Verifique ok individualmente. Um sucesso parcial retorna HTTP 200. Se todos os provedores falharem, o servidor retorna 502 com os resultados. Entradas inválidas retornam 400 e falhas de autenticação retornam 401. Uma falha não equivale a uma consulta sem correspondências. A aplicação não mantém histórico de consultas.
+O [contrato OpenAPI](openapi.yaml) detalha os parâmetros e as respostas do serviço.
 
-## Diagnóstico e suporte
+## Verificação
 
-| Sintoma | Verificação |
-| --- | --- |
-| `alt: command not found` | Verifique `~/.local/bin` no PATH e abra outro terminal |
-| Interpretador ausente | Reinstale a CLI com a versão ativa do Node |
-| Nenhuma fonte configurada | Confira o arquivo indicado pelo instalador e execute `alt --list-sources` |
-| HTTP 401 ou 403 do provedor | Confira a credencial e as permissões do plano |
-| HTTP 404 | A fonte não encontrou o recurso solicitado |
-| HTTP 429 | Aguarde a renovação da cota do provedor |
-| Falha parcial | Consulte `results[].ok` e preserve os resultados bem-sucedidos |
-
-Para reproduzir problemas, use `--demo` antes de consultas externas. Informe a versão do Alt, sistema operacional, comando com indicador fictício e resultado esperado. Remova chaves, cabeçalhos de autenticação e indicadores privados de qualquer relatório de erro.
-
-## Extensão
-
-Adicione a fonte ao registro em [engines.ts](src/core/engines.ts), com identificador único, tipos aceitos, variável de credencial, consulta e exemplo local. O formato Report independe da interface. O alerta usa cor, texto e tarefa opcional. Adicione testes em test/ com respostas simuladas. Novas famílias de conteúdo, como CVEs, exigirão validador e contrato próprios. Não há suporte a CVEs nesta versão.
-
-
-### Verificação das mudanças
-
-Execute `npm test` para compilar e testar a CLI, o servidor, os provedores simulados e o ciclo de instalação em uma pasta temporária. O [renderizador](src/cli/render.ts) trata largura, quebras e cores. A [interpretação de evidências](src/core/reports.ts) permanece no core. Ao introduzir um provedor, revise também o resumo compacto e teste os modos colorido, sem cor e JSON. Os testes de demonstração não consomem cota.
+Execute `npm test` para compilar e validar a CLI, os conectores, o servidor e a instalação em um ambiente temporário. Os testes usam dados simulados.
