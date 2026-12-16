@@ -121,6 +121,24 @@ alt cve --since 1w --kev --severity critical --sort cvss
 
 O JSON preserva o registro oficial integral em `original` e entrega evidências com fonte e datas em `enrichment`. CVSS, EPSS e KEV são exibidos separadamente. Use `NVD_API_KEY` para utilizar a cota autenticada do NVD. Ausência de entrada KEV e falha no catálogo são estados distintos.
 
+### Índice CVE opcional
+
+Defina `ALT_CVE_INDEX` com o caminho absoluto de um arquivo SQLite fora do repositório. Use o mesmo caminho no perfil da CLI e do Server quando ambos acessarem o mesmo índice no host. Mantenha o arquivo em armazenamento local com permissão para o usuário do serviço. O Alt usa SQLite em modo WAL.
+
+```sh
+install -d -m 700 "$HOME/.local/share/alt"
+export ALT_CVE_INDEX="$HOME/.local/share/alt/cves.sqlite"
+alt --local cve-sync
+alt --local cve-sync --enrich-only --from 2026-12-01 --batch-size 5
+alt cve --from 2026-12-01 --sort cvss --limit 20 --offset 0 --json
+```
+
+A primeira sincronização lê o catálogo completo e pode exigir alguns gigabytes de disco durante a gravação. Repita `alt --local cve-sync` para aplicar os deltas do CVEProject. Se o log oficial já não cobrir o checkpoint, use `alt --local cve-sync --rebuild` para recuperar o catálogo. `--enrich-only` executa um lote retomável de evidências que precisam de atualização. Agende esses comandos no host do índice conforme a janela operacional. As consultas ao índice não executam chamadas externas.
+
+O limite e o deslocamento são aplicados depois de filtrar e ordenar todos os registros indexados do período. `index.sources` informa a cobertura atual, desatualizada e desconhecida por fonte. Falhas de atualização mantêm a evidência anterior e registram sua idade. `--no-kev` exige ausência confirmada em um catálogo ainda válido.
+
+Sem `ALT_CVE_INDEX`, o Alt mantém as consultas sob demanda. `--live` força uma consulta direta e `--release` consulta o snapshot histórico fora do índice. A API aceita `live` e `offset` na pesquisa CVE. A API remota consulta o índice do servidor, quando configurado. A sincronização é um comando administrativo local.
+
 ## Serviço HTTP
 
 Com o extra `server` instalado, defina `ALT_SERVER_ENABLED=true` e `ALT_API_TOKENS` na configuração. Use um token aleatório por cliente, gerado com `openssl rand -hex 32`.

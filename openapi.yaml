@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Alt
-  version: 0.1.0
+  version: 0.2.0
   description: Serviço de reputação do Alt. O executável alt-server é instalado pelo pacote Python alt-intelligence.
 servers:
   - url: http://127.0.0.1:4318
@@ -111,6 +111,8 @@ paths:
                 severity: {type: string, enum: [none, low, medium, high, critical]}
                 sort: {type: string, enum: [date, cvss, epss, kev, severity], default: date}
                 order: {type: string, enum: [asc, desc], default: desc}
+                offset: {type: integer, minimum: 0, default: 0, description: Paginação disponível no índice.}
+                live: {type: boolean, default: false, description: Consulta direta sem usar o índice.}
       responses:
         '200':
           description: Resultados. Falhas parciais constam em enrichment.sources.
@@ -125,6 +127,8 @@ paths:
                   candidates_evaluated: {type: integer}
                   candidates_truncated: {type: boolean}
                   filtered_total: {type: integer}
+                  index:
+                    $ref: '#/components/schemas/CveIndexCoverage'
                   results:
                     type: array
                     items:
@@ -137,6 +141,25 @@ components:
   securitySchemes:
     bearer: {type: http, scheme: bearer}
   schemas:
+    CveIndexCoverage:
+      type: object
+      properties:
+        status: {type: string, enum: [complete, partial, stale]}
+        partial: {type: boolean}
+        stale: {type: boolean}
+        catalog_stale: {type: boolean}
+        synchronized_at: {type: string, format: date-time}
+        last_sync_failure_at: {type: string, format: date-time, nullable: true}
+        limit: {type: integer}
+        offset: {type: integer}
+        sources:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              current: {type: integer}
+              unknown: {type: integer}
+              stale: {type: integer}
     CveResult:
       type: object
       required: [id, url]
@@ -183,11 +206,14 @@ components:
                 type: object
                 required: [status, url, fetched_at, updated_at]
                 properties:
-                  status: {type: string, enum: [available, not_found, not_listed, unavailable, rate_limited, invalid]}
+                  status: {type: string, enum: [available, not_found, not_listed, unavailable, rate_limited, invalid, pending]}
                   url: {type: string}
                   fetched_at: {type: string, nullable: true}
                   updated_at: {type: string, nullable: true}
                   error: {type: string}
+                  stale: {type: boolean}
+                  last_attempt_at: {type: string, format: date-time}
+                  last_attempt_error: {type: string, nullable: true}
     Lookup:
       type: object
       required: [type, value, queriedAt, demo, results]

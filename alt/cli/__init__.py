@@ -6,7 +6,7 @@ import json
 import os
 import re
 import sys
-from ..core import cves
+from ..core import cves, cve_index
 from ..config import enabled, load_config
 from ..core import InputError, catalog, lookup, provider_environment
 from .render import render, safe
@@ -75,7 +75,17 @@ def parser():
     cve.add_argument("--severity", choices=("none", "low", "medium", "high", "critical"), type=str.lower)
     cve.add_argument("--sort", choices=("date", "cvss", "epss", "kev", "severity"))
     cve.add_argument("--order", choices=("asc", "desc"))
+    cve.add_argument("--offset", type=int, help="Posição inicial em consultas ao índice.")
+    cve.add_argument("--live", action="store_true", help="Consultar a fonte oficial diretamente.")
     json_flag(cve)
+    sync = commands.add_parser("cve-sync", help="Atualizar o índice CVE local.", allow_abbrev=False)
+    transport_options(sync)
+    sync.add_argument("--rebuild", action="store_true", help="Reconstruir o catálogo com a versão oficial.")
+    sync.add_argument("--enrich-only", action="store_true", help="Atualizar um lote de evidências pendentes.")
+    sync.add_argument("--batch-size", type=int, default=5, help="CVEs pendentes por provedor, de 1 a 20.")
+    sync.add_argument("--from", dest="start", metavar="DATA")
+    sync.add_argument("--to", dest="end", metavar="DATA")
+    json_flag(sync)
     return root
 
 
@@ -147,8 +157,27 @@ def main(argv=None):
         if args.command is None:
             command.print_help()
             return 0
+        index_path = os.getenv("ALT_CVE_INDEX")
         remote = remote_client(args)
-        if args.command == "sources":
+        if args.command == "cve-sync":
+            if remote:
+                raise InputError("cve-sync opera no host do índice. Use --local.")
+            if not index_path:
+                raise InputError("Configure ALT_CVE_INDEX com o caminho do arquivo SQLite.")
+            if args.enrich_only:
+                if args.rebuild:
+                    raise InputError("Escolha --rebuild ou --enrich-only.")
+                period = cves.make_query({key: value for key, value in
+                                         (("from", args.start), ("to", args.end)) if value is not None})
+                result = cve_index.refresh(index_path, limit=args.batch_size,
+                                           nvd_key=provider_environment().get("NVD_API_KEY"),
+                                           start=period.start, end=period.end)
+            else:
+                if args.start or args.end:
+                    raise InputError("Datas se aplicam somente com --enrich-only.")
+                result = cve_index.sync(index_path, rebuild=args.rebuild)
+            emit(result)
+        elif args.command == "sources":
             sources = remote.sources() if remote else catalog(provider_environment())
             if args.json:
                 emit(sources)
@@ -158,11 +187,19 @@ def main(argv=None):
                     print(f"{item['id']:15} {state:9} {', '.join(item['accepts'])}")
         elif args.command == "cve":
             data = (remote.cves(cve_options(args)) if remote else
-                    cves.search(cve_query(args), nvd_key=provider_environment().get("NVD_API_KEY")))
+                    cves.search(cve_query(args), nvd_key=provider_environment().get("NVD_API_KEY"),
+                                index_path=index_path))
             if args.json:
                 emit(data)
             else:
                 print(f"Alt CVE · {data['ref']} · {len(data['results'])} de {data['total']}")
+                if "index" in data:
+                    index = data["index"]
+                    print(f"Índice: {index['status']} · Após filtros: {data['filtered_total']} · "
+                          f"Posição: {index['offset']}")
+                    for source, coverage in index["sources"].items():
+                        print(f"  {source}: {coverage['current']} atuais, {coverage['stale']} desatualizados, "
+                              f"{coverage['unknown']} desconhecidos")
                 if "candidates_evaluated" in data:
                     print(f"Candidatos avaliados: {data['candidates_evaluated']} de {data['total']} · "
                           f"Após filtros: {data['filtered_total']}")
@@ -181,7 +218,9 @@ def main(argv=None):
                         print(safe(f"  CVSS {cvss} · EPSS {probability} · KEV {listed}"))
                         for key, source in evidence["sources"].items():
                             if source["status"] in {"unavailable", "rate_limited", "invalid"}:
-                                print(safe(f"  {key}: {source['status']} ({source['error']})"))
+                                print(safe(f"  {key}: {source['status']} ({source.get('error', 'sem evidência')})"))
+                            if source.get("stale"):
+                                print(safe(f"  {key}: evidência desatualizada"))
         else:
             kind, value = next((key, getattr(args, key)) for key in ("ip", "domain", "hash")
                                if getattr(args, key) is not None)

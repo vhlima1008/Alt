@@ -51,7 +51,10 @@ def application(tokens):
             return respond(400, {"message": "JSON inválido.", "error": "Bad Request", "statusCode": 400})
         try:
             if route[1] == "/v1/cves/search":
-                return respond(200, cves.search(cves.make_query(query), nvd_key=provider_environment().get("NVD_API_KEY")))
+                return respond(200, cves.search(
+                    cves.make_query(query), nvd_key=provider_environment().get("NVD_API_KEY"),
+                    index_path=os.getenv("ALT_CVE_INDEX"),
+                ))
             result = lookup(query, provider_environment())
         except cves.SourceError as error:
             return respond(502, {"message": str(error), "statusCode": 502})

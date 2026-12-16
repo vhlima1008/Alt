@@ -42,6 +42,8 @@ class Query:
     severity: str | None = None
     sort: str = "date"
     order: str = "desc"
+    offset: int = 0
+    live: bool = False
 
 
 def make_query(data, now=None):
@@ -50,7 +52,7 @@ def make_query(data, now=None):
         raise InputError("Informe um objeto de consulta CVE.")
     valid = {"id", "release", "schema", "assigner", "search", "since", "from", "to",
              "limit", "enrich", "candidate_limit", "min_cvss", "min_epss", "kev",
-             "severity", "sort", "order"}
+             "severity", "sort", "order", "offset", "live"}
     if data.keys() - valid:
         raise InputError("A consulta CVE contém opções desconhecidas.")
     fields = dict(data)
@@ -94,7 +96,7 @@ def make_query(data, now=None):
             if parsed is None:
                 raise InputError(f"{key} deve estar entre 0 e {maximum}.")
             fields[key] = parsed
-    for key in ("enrich", "kev"):
+    for key in ("enrich", "kev", "live"):
         if key in fields and type(fields[key]) is not bool:
             raise InputError("Opção booleana inválida: " + key)
     if "severity" in fields:
@@ -158,7 +160,7 @@ def records(ref, identifier):
                     yield match[1], json.load(source)
 
 
-def search(query, nvd_key=None):
+def search(query, nvd_key=None, index_path=None):
     if query.id and not ID.fullmatch(query.id):
         raise InputError("ID de CVE inválido.")
     if query.release and query.release != "latest" and not TAG.fullmatch(query.release):
@@ -175,6 +177,14 @@ def search(query, nvd_key=None):
         raise InputError("Ordenação inválida.")
     if query.severity is not None and query.severity not in SEVERITIES:
         raise InputError("Severidade inválida.")
+    if type(query.offset) is not int or query.offset < 0 or query.offset > 2**63 - 1:
+        raise InputError("O deslocamento deve ser um inteiro não negativo.")
+    if index_path and not query.release and not query.live:
+        from .cve_index import query_index
+
+        return query_index(index_path, query)
+    if query.offset:
+        raise InputError("A paginação por deslocamento exige o índice CVE.")
     try:
         release = query.release
         if release == "latest":
