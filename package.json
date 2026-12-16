@@ -1,0 +1,37 @@
+{
+  "name": "alt-intelligence",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Alt — consultas defensivas de reputação via HTTP e terminal",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "bin": {
+    "alt": "dist/cli/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server/index.js",
+    "cli": "node dist/cli/index.js",
+    "test": "npm run build && tsx --test test/*.test.ts",
+    "install:cli": "npm run build && node scripts/install-cli.mjs install",
+    "uninstall:cli": "node scripts/install-cli.mjs uninstall"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.18",
+    "@nestjs/core": "^11.1.18",
+    "@nestjs/platform-express": "^11.1.18",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "string-width": "^7.2.0",
+    "wrap-ansi": "^9.0.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5",
+    "@types/node": "^22",
+    "esbuild": "^0.28.2",
+    "prettier": "^3",
+    "tsx": "^4",
+    "typescript": "~5.9.3"
+  }
+}
