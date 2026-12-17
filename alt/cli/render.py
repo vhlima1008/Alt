@@ -22,6 +22,8 @@ def compact_metric(item):
         return item["error"]
     fields = item["report"]["fields"]
     source = item["source"]
+    if not fields and "web" in item:
+        return item["report"]["alert"]["label"]
     if source == "virustotal":
         return f"{fields['Malicioso']} maliciosos · {fields['Suspeito']} suspeitos"
     labels = {"abuseipdb": "Confiança de abuso", "greynoise": "Classificação",

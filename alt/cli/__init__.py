@@ -101,7 +101,6 @@ def parser():
     json_flag(scan)
     tui = commands.add_parser("tui", help="Abrir o terminal interativo.", allow_abbrev=False)
     transport_options(tui)
-    tui.add_argument("--demo", action="store_true", help="Preparar uma consulta com dados fictícios.")
     return root
 
 
@@ -184,7 +183,7 @@ def main(argv=None):
                 if error.name != "textual":
                     raise
                 raise InputError("Instale o extra tui para executar alt tui.") from None
-            AltApp(QueryService(remote), demo=args.demo).run()
+            AltApp(QueryService(remote)).run()
         elif args.command == "cve-sync":
             if remote:
                 raise InputError("cve-sync opera no host do índice. Use --local.")

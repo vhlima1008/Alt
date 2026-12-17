@@ -12,6 +12,7 @@ dependencies = ["python-dotenv>=1,<2", "rich>=13,<15"]
 [project.optional-dependencies]
 server = ["waitress>=3,<4"]
 tui = ["textual>=8,<9"]
+web = ["playwright>=1.51,<2"]
 
 [project.scripts]
 alt = "alt.cli:main"

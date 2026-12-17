@@ -1,19 +1,23 @@
 """Interactive terminal workflows over the existing local and remote services."""
 
 import os
+from urllib.parse import quote, urlsplit
 
 from rich.table import Table
 from rich.text import Text
 from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Horizontal
+from textual.containers import Container, Horizontal, Vertical, VerticalScroll, Grid
+from textual.content import Content
 from textual.widgets import (
-    Button, Checkbox, DataTable, Footer, Input, Label, RichLog, Select,
+    Button, Checkbox, Collapsible, DataTable, Footer, Input, Label, Link, RichLog, Select,
     Static, TabbedContent, TabPane,
 )
 
 from ..core import InputError, catalog, cves, lookup, provider_environment, query_type, subtype
+from ..core.ip_web import SOURCES
+from .ip_summary import highlights
 from .render import safe
 
 
@@ -35,6 +39,15 @@ class QueryService:
             return self.remote.cves(options)
         return cves.search(query, nvd_key=provider_environment().get("NVD_API_KEY"),
                            index_path=os.getenv("ALT_CVE_INDEX"))
+
+
+class DotCheckbox(Checkbox):
+    """Use the same outline in both states, with a dot when checked."""
+
+    @property
+    def _button(self) -> Content:
+        mark = "[•]" if self.value else "[ ]"
+        return Content(mark).stylize_before(self.get_visual_style("toggle--button"))
 
 
 class AltApp(App):
@@ -70,7 +83,11 @@ class AltApp(App):
     .wide .panels RichLog { width: 5fr; height: 1fr; margin-left: 2; }
     .wide .status { margin-top: 1; }
     .wide .pagination { margin-top: 1; }
-    #demo { width: auto; }
+    #ip-highlights, #ip-comparison { display: none; height: auto; border: solid ansi_default; padding: 0 1; margin-bottom: 1; }
+    #cards { height: auto; grid-size: 1; grid-rows: auto; grid-gutter: 0 1; }
+    .wide #cards { grid-size: 2; }
+    .source-card { height: auto; border: solid ansi_default; padding: 0 1; }
+    .source-card Collapsible { background: ansi_default; padding: 0; border: none; }
     .controls Input { width: 1fr; }
     .controls Button { min-width: 12; margin-left: 1; }
     .controls Select { width: 19; }
@@ -113,11 +130,10 @@ class AltApp(App):
     .pagination Button { height: 1; min-width: 10; border: none; }
     """
 
-    def __init__(self, service=None, *, demo=False):
+    def __init__(self, service=None):
         super().__init__()
         self.theme = "ansi-dark"
         self.service = service if service is not None else QueryService()
-        self.demo = demo
         self.sub_title = "Remoto" if self.service.remote else "Local"
         self.rows = {"reputation": [], "cves": [], "sources": []}
         self.pending = set()
@@ -128,14 +144,13 @@ class AltApp(App):
         with TabbedContent(initial="reputation", id="workspace"):
             with TabPane("Reputação", id="reputation"):
                 with Horizontal(classes="controls search"):
-                    yield Input(value="203.0.113.42" if self.demo else "",
-                                placeholder="IP, domínio ou hash", id="indicator")
+                    yield Input(placeholder="IP, domínio ou hash", id="indicator")
                     yield Button("Consultar", flat=True, id="run-reputation")
-                yield Checkbox("Demonstração", value=self.demo, id="demo")
                 yield Static("Enter para consultar.", id="status-reputation", classes="status", markup=False)
-                with Container(classes="panels"):
-                    yield DataTable(id="table-reputation", cursor_type="row")
-                    yield RichLog(id="detail-reputation", wrap=True, markup=False, min_width=1)
+                with VerticalScroll():
+                    yield Static(id="ip-highlights", markup=False)
+                    yield Static(id="ip-comparison", markup=False)
+                    yield Grid(id="cards")
             with TabPane("CVEs", id="cves"):
                 with Horizontal(classes="controls search"):
                     yield Input(placeholder="ID CVE ou termo de pesquisa", id="cve-search")
@@ -149,8 +164,8 @@ class AltApp(App):
                                   ("KEV", "kev"), ("Severidade", "severity")],
                                  value="date", allow_blank=False, id="cve-sort")
                 with Horizontal(classes="toggles"):
-                    yield Checkbox("Enriquecer", id="cve-enrich")
-                    yield Checkbox("Somente KEV", id="cve-kev")
+                    yield DotCheckbox("Enriquecer", id="cve-enrich")
+                    yield DotCheckbox("Somente KEV", id="cve-kev")
                 yield Static("Aguardando pesquisa.", id="status-cves", classes="status", markup=False)
                 with Container(classes="panels"):
                     yield DataTable(id="table-cves", cursor_type="row")
@@ -177,7 +192,7 @@ class AltApp(App):
     def reflow_active(self):
         workspace = self.query_one("#workspace", TabbedContent)
         tab = workspace.active
-        if tab in self.rows and self.rows[tab]:
+        if tab != "reputation" and tab in self.rows and self.rows[tab]:
             table = self.query_one(f"#table-{tab}", DataTable)
             row = min(table.cursor_row, len(self.rows[tab]) - 1)
             self.fill_table(tab)
@@ -186,6 +201,8 @@ class AltApp(App):
 
     def on_mount(self):
         for tab, columns in self.COLUMNS.items():
+            if tab == "reputation":
+                continue
             table = self.query_one(f"#table-{tab}", DataTable)
             for label, width in columns:
                 table.add_column(label, width=width)
@@ -232,7 +249,7 @@ class AltApp(App):
             self.submit_cves()
 
     def status(self, tab, message):
-        self.query_one(f"#status-{tab}", Static).update(safe(message))
+        self.query_one(f"#status-{tab}", Static).update(message if isinstance(message, Text) else safe(message))
 
     def submit_reputation(self):
         value = self.query_one("#indicator", Input).value.strip()
@@ -243,8 +260,7 @@ class AltApp(App):
         except InputError as error:
             self.status("reputation", str(error))
             return
-        data = {"type": kind, "value": value, "sources": "all",
-                "demo": self.query_one("#demo", Checkbox).value}
+        data = {"type": kind, "value": value, "sources": "all"}
         self.start("reputation", self.service.reputation, data)
 
     def submit_cves(self):
@@ -286,8 +302,13 @@ class AltApp(App):
             return
         self.pending.add(tab)
         self.rows[tab] = []
-        self.query_one(f"#table-{tab}", DataTable).clear()
-        self.query_one(f"#detail-{tab}", RichLog).clear()
+        if tab == "reputation":
+            self.query_one("#cards").remove_children()
+            self.query_one("#ip-highlights").display = False
+            self.query_one("#ip-comparison").display = False
+        else:
+            self.query_one(f"#table-{tab}", DataTable).clear()
+            self.query_one(f"#detail-{tab}", RichLog).clear()
         self.status(tab, "Consultando…")
         self.execute(tab, callback, args)
 
@@ -316,13 +337,16 @@ class AltApp(App):
             self.status(tab, "Formato de resposta inesperado.")
             return
         self.rows[tab] = rows
-        self.fill_table(tab)
+        if tab == "reputation":
+            self.show_cards(rows, data.get("value", ""), data.get("type", ""))
+        else:
+            self.fill_table(tab)
         description = f"{len(rows)} resultados."
         if tab == "reputation":
             failures = sum(not item["ok"] for item in rows)
-            description += f" {failures} fontes com falha." if failures else ""
-            if data.get("demo"):
-                description += " Dados fictícios."
+            description = Text.assemble((str(len(rows)), "bold cyan"), " consultadas    ",
+                                        (str(len(rows) - failures), "bold green"), " com resposta    ",
+                                        (str(failures), "bold yellow" if failures else "dim"), " com falha")
         if tab == "cves":
             if "index" in data:
                 index = data["index"]
@@ -333,16 +357,115 @@ class AltApp(App):
             elif "candidates_evaluated" in data:
                 description += f" {data['candidates_evaluated']} de {data['total']} candidatos avaliados."
         self.status(tab, description)
-        if rows:
+        if rows and tab != "reputation":
             self.details(tab, rows[0])
+
+    def show_cards(self, rows, indicator, kind):
+        grid = self.query_one("#cards", Grid)
+        if kind == "ip" and indicator:
+            locations, signals, pairs, positive = highlights(rows, indicator)
+            summary = Text("Geolocalização estimada", style="bold cyan")
+            for provider, value in locations:
+                summary.append(f"\n{safe(provider)}  ", style="bold")
+                summary.append(safe(value))
+            if not locations:
+                summary.append("\nSem estimativa nas fontes consultadas.")
+            if signals:
+                summary.append("\n\nSinais de reputação", style="bold yellow")
+                for provider, value in signals:
+                    summary.append(f"\n{safe(provider)}  ", style="bold")
+                    summary.append(safe(value))
+            panel = self.query_one("#ip-highlights", Static)
+            panel.update(summary)
+            panel.display = True
+            comparison = Text("Comparativo entre fontes", style="bold cyan")
+            if pairs:
+                matches = sum(match for _, _, match in pairs)
+                comparison.append(f"\nConcordância de país  {matches / len(pairs):.0%}", style="bold")
+                comparison.append(f"  ({matches}/{len(pairs)} pares comparáveis)")
+                for left, right, match in pairs:
+                    comparison.append(f"\n{left} × {right}  ")
+                    comparison.append("Concordam" if match else "Divergem", style="green" if match else "yellow")
+            else:
+                comparison.append("\nConcordância de país indisponível. Faltam dados comparáveis.")
+            if positive:
+                comparison.append(f"\nSinais de reputação em {len(positive)} fonte(s)  ", style="bold yellow")
+                comparison.append(", ".join(positive))
+            comparison.append("\nO índice mede concordância de país. Os sinais de reputação têm critérios próprios.",
+                              style="dim")
+            panel = self.query_one("#ip-comparison", Static)
+            panel.update(comparison)
+            panel.display = True
+        priority = {"virustotal": 0, "abuseipdb": 1, "mxtoolbox": 2, "ipinfo": 3, "ripestat": 4}
+        for item in sorted(rows, key=lambda row: (not row["ok"], priority.get(row.get("source"), 5))):
+            report = item.get("report") or {}
+            web = item.get("web") or {}
+            fields = report.get("fields", {})
+            name, origin, label = self.cells("reputation", item)
+            lines = [safe(line) for line in web.get("lines", [])]
+            source = item.get("source")
+            priority = {"virustotal": ("Malicioso", "Suspeito", "Sem veredito", "Última análise"),
+                        "abuseipdb": ("Confiança de abuso", "Denúncias em 90 dias", "Última denúncia", "Tipo de uso", "Provedor")}
+            metrics = [(key, fields[key]) for key in priority.get(source, tuple(fields)[:3]) if key in fields]
+            preview = Text()
+            for key, value in metrics:
+                preview.append(safe(value), style="bold cyan")
+                preview.append(f"  {safe(key)}\n")
+            color = {"red": "red", "orange": "yellow", "green": "green"}.get(
+                report.get("alert", {}).get("tone"), "cyan" if item["ok"] else "yellow")
+            preview.append(safe(label), style=f"bold {color}")
+            if not fields:
+                labels = {
+                    "ipinfo": ("Country", "City", "ASN", "Company", "Range", "AS Type"),
+                    "ripestat": ("Prefix is part of", "announced by:", "Abuse Contact"),
+                    "rdap": ("Network Name:", "Network Type:", "Address Range:", "CIDR Prefix(es):"),
+                    "shodan": ("Country", "Organization", "ISP", "ASN"),
+                }.get(item.get("source"), ())
+                values = [f"{key.rstrip(':')}  {lines[lines.index(key) + 1]}" for key in labels
+                          if key in lines[:-1]]
+                for value in values or lines[:6]:
+                    preview.append("\n" + value)
+            details = Text()
+            def section(title, values):
+                content = [safe(value) for value in values if value is not None and value != ""]
+                if content:
+                    if details.plain:
+                        details.append("\n\n")
+                    details.append(title + "\n", style="bold cyan")
+                    details.append("\n".join(content))
+
+            section("Avaliação", [report.get("summary"), report.get("alert", {}).get("task")])
+            section("Dados da API", [f"{key}  {value}" for key, value in fields.items()])
+            section("Disponibilidade da API", [item.get("apiError")])
+            section("Coleta web", [web.get("observedAt"), web.get("message"),
+                                   "Captura limitada." if web.get("truncated") else None])
+            section("Evidências da página", lines)
+            children = [Static(preview)]
+            if details.plain:
+                children.append(Collapsible(Static(details), title="Detalhes"))
+            if source in SOURCES:
+                template = SOURCES[source].url
+                url = (template.format(ip=quote(indicator, safe=":")) if kind == "ip" and indicator
+                       else f"https://{urlsplit(template).hostname}/")
+            else:
+                url = {"otx": "https://otx.alienvault.com/", "urlhaus": "https://urlhaus.abuse.ch/"}.get(source)
+            if url:
+                children.append(Link("Abrir fonte ↗", url=url, tooltip=url))
+            card = Vertical(*children, classes="source-card")
+            card.border_title = Text(f"{safe(name)} · {origin}")
+            grid.mount(card)
 
     @staticmethod
     def cells(tab, item):
         if tab == "sources":
             return item["id"], item["name"], "Ativa" if item["configured"] else "Sem chave", ", ".join(item["accepts"])
         if tab == "reputation":
-            return (item["name"], "OK", item["report"]["alert"]["label"]) if item["ok"] else (
-                item["name"], "Falha", item["error"])
+            web = item.get("web")
+            if item["ok"]:
+                status = ("Web + API" if item["report"]["fields"] else "Web") if web and web["status"] == "captured" else (
+                    "API")
+                return item["name"], status, item["report"]["alert"]["label"]
+            return item["name"], "Falha", item["error"]
         evidence = item.get("enrichment") or {}
         score = (evidence.get("selected_cvss") or {}).get("score")
         probability = (evidence.get("epss") or {}).get("probability")
@@ -369,25 +492,6 @@ class AltApp(App):
             source, name, status, types = self.cells(tab, item)
             write(f"{name} · {source}", "bold")
             write(f"{status} · {types}")
-        elif tab == "reputation":
-            write(item["name"], "bold")
-            if not item["ok"]:
-                write(item["error"], "bold")
-                return
-            report = item["report"]
-            write(report["alert"]["label"], "bold")
-            write(report["summary"])
-            if report["fields"]:
-                write("")
-                fields = Table.grid(padding=(0, 2, 0, 0))
-                fields.add_column(style="bold", max_width=24)
-                fields.add_column(overflow="fold")
-                for key, value in report["fields"].items():
-                    fields.add_row(Text(safe(key)), Text(safe(value)))
-                detail.write(fields, width=width, scroll_end=False)
-            if report["alert"].get("task"):
-                write("")
-                write(f"Triagem  {report['alert']['task']}", "bold")
         else:
             write(f"{item['id']} · {item.get('title') or 'Sem título'}", "bold")
             write(item["url"])

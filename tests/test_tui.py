@@ -5,26 +5,31 @@ from unittest.mock import Mock
 if find_spec("textual") is None:
     raise SkipTest("Instale o extra tui para executar os testes interativos.")
 
-from textual.widgets import Button, Checkbox, DataTable, Input, RichLog, Static, TabbedContent
+from textual.widgets import Button, Checkbox, DataTable, Input, Link, RichLog, Static, TabbedContent
 
 from alt.cli.tui import AltApp, QueryService
 from alt.core import InputError
 
 
 class TuiTests(IsolatedAsyncioTestCase):
-    async def test_demo_lookup_and_sources_keyboard_workflows(self):
-        app = AltApp(demo=True)
+    async def test_reputation_and_sources_keyboard_workflows(self):
+        remote = Mock()
+        remote.lookup.return_value = {"results": [{"name": "Fixture", "ok": False, "error": "Indisponível"}]}
+        remote.sources.return_value = [{"id": "fixture", "name": "Fixture", "configured": True, "accepts": ["ipv4"]}]
+        app = AltApp(QueryService(remote))
         async with app.run_test(size=(80, 25)) as pilot:
+            self.assertFalse(list(app.query("#demo")))
+            app.query_one("#indicator", Input).value = "8.8.8.8"
             await pilot.press("enter")
             await app.workers.wait_for_complete()
             await pilot.pause()
-            self.assertEqual(app.query_one("#table-reputation", DataTable).row_count, 6)
-            self.assertIn("Dados fictícios", str(app.query_one("#status-reputation", Static).content))
+            remote.lookup.assert_called_once_with({"type": "ip", "value": "8.8.8.8", "sources": "all"})
+            self.assertEqual(len(app.query(".source-card")), 1)
             await pilot.press("f3", "enter")
             await app.workers.wait_for_complete()
             await pilot.pause()
             self.assertEqual(app.query_one("#workspace", TabbedContent).active, "sources")
-            self.assertEqual(app.query_one("#table-sources", DataTable).row_count, 6)
+            self.assertEqual(app.query_one("#table-sources", DataTable).row_count, 1)
 
     async def test_cve_filters_reach_remote_and_index_pages_are_navigable(self):
         remote = Mock()
@@ -78,11 +83,43 @@ class TuiTests(IsolatedAsyncioTestCase):
     async def test_remote_error_recovers_without_showing_a_trace(self):
         remote = Mock()
         remote.lookup.side_effect = InputError("Chave recusada.")
-        app = AltApp(QueryService(remote), demo=True)
+        app = AltApp(QueryService(remote))
         async with app.run_test() as pilot:
+            app.query_one("#indicator", Input).value = "8.8.8.8"
             await pilot.press("enter")
             await app.workers.wait_for_complete()
             await pilot.pause()
             self.assertIn("Chave recusada", str(app.query_one("#status-reputation", Static).content))
             self.assertFalse(app.pending)
-            self.assertEqual(app.query_one("#table-reputation", DataTable).row_count, 0)
+            self.assertEqual(len(app.query(".source-card")), 0)
+
+    async def test_web_evidence_is_visible_in_details(self):
+        remote = Mock()
+        remote.lookup.return_value = {"type": "ip", "value": "8.8.8.8", "results": [{
+            "source": "ipinfo", "name": "IPinfo", "ok": True,
+            "report": {"alert": {"label": "Página pública"}, "summary": "IPinfo", "fields": {}},
+            "web": {"status": "captured", "url": "https://ipinfo.io/8.8.8.8", "observedAt": "2026-12-17",
+                    "message": "Conteúdo capturado", "lines": ["AS15169 Google LLC"], "truncated": False},
+        }]}
+        app = AltApp(QueryService(remote))
+        async with app.run_test(size=(110, 36)) as pilot:
+            app.query_one("#indicator", Input).value = "8.8.8.8"
+            await pilot.press("enter")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            self.assertEqual(len(app.query(".source-card")), 1)
+            self.assertEqual(app.query_one(".source-card Link", Link).url, "https://ipinfo.io/8.8.8.8")
+            self.assertIn("AS15169 Google LLC", str(app.query_one(".source-card Static", Static).content))
+
+    async def test_checkboxes_render_dot_only_while_checked(self):
+        app = AltApp()
+        async with app.run_test() as pilot:
+            await pilot.press("f2")
+            for checkbox_id in ("#cve-enrich", "#cve-kev"):
+                checkbox = app.query_one(checkbox_id, Checkbox)
+                checkbox.focus()
+                self.assertTrue(checkbox.render().plain.startswith("[ ]"))
+                await pilot.press("space")
+                self.assertTrue(checkbox.render().plain.startswith("[•]"))
+                await pilot.press("space")
+                self.assertTrue(checkbox.render().plain.startswith("[ ]"))

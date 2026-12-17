@@ -2,9 +2,16 @@
 
 Inteligência de vulnerabilidades no terminal. Consulte a reputação de indicadores, priorize CVEs e correlacione o inventário do Wazuh.
 
-![Alt em modo demonstração, com a lista de fontes e os detalhes da consulta](docs/images/alt-tui.png)
+```text
+Alt · Local
+Reputação   CVEs   Fontes
+[ IP, domínio ou hash                       ] [ Consultar ]
+Fontes consultadas    Respostas obtidas    Com falha
+Geolocalização estimada · Sinais de reputação
+Comparativo entre fontes
+```
 
-A interface interativa abre com `alt tui` e usa a paleta ANSI do terminal. Resultados e detalhes ficam lado a lado em janelas largas e empilhados nas estreitas. A captura usa dados fictícios.
+A interface interativa abre com `alt tui` e usa a paleta ANSI do terminal. Na aba Reputação, os resultados aparecem em cartões por fonte, em duas colunas nos terminais largos e uma nos estreitos. Os cartões destacam os indicadores de triagem e mostram a origem da resposta. Abra **Detalhes** para ler os dados da API e as evidências da página. Use **Abrir fonte** para acessar o provedor.
 
 ## Instalação
 
@@ -33,10 +40,10 @@ estiver instalado via pipx, use `pipx install --force '.[tui]'`.
 
 ```sh
 pipx install '.[tui]'
-alt tui --demo
+alt tui
 ```
 
-Pressione **Enter** para executar a consulta de demonstração. Use **F1**,
+Informe um indicador e pressione **Enter** para consultar. Use **F1**,
 **F2** e **F3** para alternar entre **Reputação**, **CVEs** e **Fontes**.
 **Tab** percorre os controles e as setas mudam a seleção da tabela para
 consultar os detalhes. **F10** ou **Ctrl+C** fecha a interface.
@@ -86,6 +93,36 @@ otx             sem chave ipv4, ipv6, domain, md5, sha1, sha256
 ```
 
 `alt lookup --domain "$DOMAIN" --source otx` consulta um domínio. `alt lookup --hash "$SHA256" --source virustotal,threatfox --json` consulta um hash e retorna JSON. Use `--compact` para resumo ou `--details` para interpretação e triagem. Com `--source`, o indicador é enviado somente aos provedores escolhidos.
+
+### Páginas públicas de reputação de IP
+
+```bash
+pipx install --force '.[tui,web]'
+"$(pipx environment --value PIPX_LOCAL_VENVS)/alt-intelligence/bin/python" -m playwright install chromium --only-shell
+ALT_IP_WEB_ENABLED=true alt tui
+```
+
+Em um venv, execute o instalador do Chromium com `python -m playwright install chromium --only-shell`.
+Adicione `ALT_IP_WEB_ENABLED=true` ao perfil local para ativar de forma persistente.
+No modo remoto, instale o extra `web` e o Chromium no servidor e habilite a opção no perfil dele.
+
+A Alt consulta em paralelo as páginas públicas compatíveis com o IP e as APIs
+configuradas. Os dados de ambos os canais ficam disponíveis por fonte, mesmo
+quando um deles falha. Na aba **Reputação**, o resumo mostra estimativas de
+localização atribuídas a cada fonte e sinais como detecções, denúncias e
+ocorrências em listas de bloqueio. O comparativo mostra a concordância de
+país entre os pares de fontes com dados comparáveis. Os sinais de reputação
+são apresentados por provedor. Os resultados da consulta também estão
+disponíveis em `alt lookup --ip 8.8.8.8 --json`.
+
+Fontes web: VirusTotal, Shodan, GreyNoise, ThreatFox, Pulsedive, MXToolbox,
+IPinfo, RIPEstat e o cliente web RDAP. O AbuseIPDB direciona consultas
+automatizadas à API. A coleta usa uma sessão anônima e captura o conteúdo
+visível do relatório, até 500 linhas por fonte. Login, verificação de
+navegador e limitação de acesso aparecem no resultado da fonte. Uma página
+indisponível não indica ausência de risco. A opção envia o IP público
+consultado às fontes selecionadas e não aciona o navegador para IPs privados
+ou no modo demonstração. [Playwright para Python](https://playwright.dev/python/docs/browsers)
 
 ### Enriquecimento de CVEs
 
